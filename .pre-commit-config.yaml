@@ -1,0 +1,59 @@
+# pre-commit hooks for mainocean/Streetcode-Server-December2026 (HC-05).
+# Ported from GreenCity (GC-09). Install once per clone:
+#   pre-commit install
+# Hooks run only on staged files. Do NOT run --all-files on this repo yet:
+# the hygiene hooks would rewrite hundreds of upstream files in one commit.
+# Revisions are pinned to commit SHAs (supply-chain safety).
+minimum_pre_commit_version: "3.2.0"
+default_stages: [pre-commit]
+
+repos:
+  # --- Secrets ---------------------------------------------------------------
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      # Scans only staged changes; uses .gitleaks.toml from the repo root.
+      - id: gitleaks
+
+  # --- Generic hygiene + extra secret / blob guards -------------------------
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+        # appsettings*.json and launchSettings.json may contain comments (JSONC)
+        exclude: (appsettings.*|launchSettings)\.json$
+      - id: check-xml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: \.(cmd|ps1|sln)$
+      # PR-only flow: no direct commits to main; work in feature/fix/ci branches.
+      - id: no-commit-to-branch
+        args: [--branch, main, --branch, master]
+
+  # --- Dockerfile lint (pip wheel, no Docker or system binary needed) -------
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: 6e7504451511eaeb62a3e7f14d63b0296cbf86eb  # frozen: v2.15.1
+    hooks:
+      - id: hadolint
+
+  # --- GitHub Actions workflow lint -----------------------------------------
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # --- GitHub Actions security audit ----------------------------------------
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: 06a39750ec31860bb44f2acf67182c40016cd1e7  # frozen: v1.32.0
+    hooks:
+      - id: zizmor

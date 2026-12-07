@@ -1,0 +1,37 @@
+# Gitleaks configuration for mainocean/Streetcode-Server-December2026 (HC-02, HC-05).
+# Docs: https://github.com/gitleaks/gitleaks#configuration
+#
+# Policy (same as GreenCity GC-09):
+#   * Start from the full upstream default rule set.
+#   * Add rules for secrets this stack actually uses, where the default rules
+#     have gaps: plain (low-entropy) passwords in dotenv files and in MS SQL
+#     connection strings. The default rules found 0 of the 4 real leaks here.
+#   * Allowlists stay narrow: placeholders and one EF Core false positive.
+#     Accepted historical findings are listed in docs/security/secret-scanning.md.
+
+title = "streetcode gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "env-password-var"
+description = "Password/secret assigned in a dotenv-style file"
+regex = '''(?im)^\s*[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET)[A-Z0-9_]*\s*=\s*([^\s#'"]{4,})'''
+secretGroup = 1
+keywords = ["password", "passwd", "pwd", "secret"]
+
+  [[rules.allowlists]]
+  # placeholders (<...>, ${...}) and EF Core migrations: Password = table.Column<...>
+  regexes = ['''^<.*>$''', '''^\$\{.*\}$''', '''^table\.Column''']
+
+[[rules]]
+id = "mssql-connstring-password"
+description = "Password inside an MS SQL connection string"
+regex = '''(?i)(?:password|pwd)\s*=\s*([^;"'\s]{4,})\s*(?:;|")'''
+secretGroup = 1
+keywords = ["password", "pwd"]
+
+  [[rules.allowlists]]
+  # placeholders (<...>, ${...}) and EF Core migrations: Password = table.Column<...>
+  regexes = ['''^<.*>$''', '''^\$\{.*\}$''', '''^table\.Column''']
