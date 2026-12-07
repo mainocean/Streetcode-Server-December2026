@@ -1,0 +1,32 @@
+# HC-05: weekly dependency updates, minor/patch grouped per ecosystem.
+# Ported from GreenCity (GC-03): maven -> nuget; no terraform/helm yet.
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /Streetcode
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 } # supply-chain cooldown for new releases
+    open-pull-requests-limit: 5
+    commit-message: { prefix: "[HC-05] - deps" }
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 } # supply-chain cooldown for new releases
+    commit-message: { prefix: "[HC-05] - deps" }
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 14 } # supply-chain cooldown for new releases
+    commit-message: { prefix: "[HC-05] - deps" }
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
