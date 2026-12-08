@@ -1,0 +1,86 @@
+# Official Oracle Linux 9 image, newest build.
+data "aws_ami" "oracle_linux_9" {
+  most_recent = true
+  owners      = [var.ami_owner_id]
+
+  filter {
+    name   = "name"
+    values = ["OL9.*-x86_64-HVM-*"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["x86_64"]
+  }
+
+  filter {
+    name   = "root-device-type"
+    values = ["ebs"]
+  }
+}
+
+data "aws_vpc" "default" {
+  default = true
+}
+
+resource "aws_key_pair" "admin" {
+  key_name   = "streetcode-admin"
+  public_key = file(pathexpand(var.ssh_public_key_path))
+}
+
+resource "aws_security_group" "app" {
+  name        = "streetcode-app"
+  description = "Streetcode dev stand: SSH and HTTP from allowed IPs only, MS SQL never exposed"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ssh" {
+  security_group_id = aws_security_group.app.id
+  description       = "SSH from the admin IP"
+  cidr_ipv4         = var.admin_cidr
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+}
+
+resource "aws_vpc_security_group_ingress_rule" "http" {
+  security_group_id = aws_security_group.app.id
+  description       = "HTTP to the API"
+  cidr_ipv4         = coalesce(var.http_cidr, var.admin_cidr)
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
+resource "aws_vpc_security_group_egress_rule" "all" {
+  security_group_id = aws_security_group.app.id
+  description       = "Outbound: packages, container images, git"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
+
+resource "aws_instance" "app" {
+  ami                         = data.aws_ami.oracle_linux_9.id
+  instance_type               = var.instance_type
+  key_name                    = aws_key_pair.admin.key_name
+  vpc_security_group_ids      = [aws_security_group.app.id]
+  associate_public_ip_address = true
+
+  # IMDSv2 only; hop limit 1 keeps containers away from instance credentials
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  root_block_device {
+    volume_type           = "gp3"
+    volume_size           = var.root_volume_gb
+    encrypted             = true
+    delete_on_termination = true
+  }
+
+  tags = {
+    Name = "streetcode-dev"
+  }
+}

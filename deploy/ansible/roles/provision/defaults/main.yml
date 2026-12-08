@@ -1,0 +1,5 @@
+provision_deploy_user: deploy
+provision_deploy_pubkey_path: ~/.ssh/streetcode_aws.pub
+provision_firewalld_services:
+  - ssh
+  - http

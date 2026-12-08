@@ -1,0 +1,10 @@
+# Terraform: state holds resource IDs and IPs; tfvars holds your IP
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/crash.log
+
+# Ansible: the host IP changes per launch; generated secrets never leave this machine
+ansible/inventory.ini
+ansible/.secrets/
