@@ -1,40 +1,44 @@
-﻿FROM mcr.microsoft.com/dotnet/aspnet:6.0 AS base
+# syntax=docker/dockerfile:1
+# Streetcode API — multi-stage build, non-root runtime.
+# .NET 6 is EOL since 2024-11-12; the version bump is tracked in HC-07.
+ARG DOTNET_VERSION=6.0
+
+# ---- build: restore (cached layer) -> publish Release ----
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS build
+WORKDIR /src
+
+# Only the project files first, so `dotnet restore` is cached
+# until a dependency changes.
+COPY Streetcode/settings.ruleset ./
+COPY Streetcode/Streetcode.WebApi/Streetcode.WebApi.csproj Streetcode.WebApi/
+COPY Streetcode/Streetcode.BLL/Streetcode.BLL.csproj Streetcode.BLL/
+COPY Streetcode/Streetcode.DAL/Streetcode.DAL.csproj Streetcode.DAL/
+RUN dotnet restore Streetcode.WebApi/Streetcode.WebApi.csproj
+
+COPY Streetcode/ ./
+RUN dotnet publish Streetcode.WebApi/Streetcode.WebApi.csproj \
+      --configuration Release --no-restore \
+      --output /app/publish /p:UseAppHost=false
+
+# ---- runtime: ASP.NET only, no SDK, no curl/gpg ----
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS runtime
+
+# .NET 6 images have no built-in non-root user, so create one.
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --no-create-home \
+      --shell /usr/sbin/nologin app \
+ && mkdir -p /app/data/blobs \
+ && chown -R app:app /app/data
+
 WORKDIR /app
+# App files stay owned by root: the process can read them, not modify them.
+COPY --from=build /app/publish ./
 
-# adding curl and gpg for healthcheck
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-    curl \
-    gpg \
-    && rm -rf /var/lib/apt/lists/*
-EXPOSE 5000
-EXPOSE 5001
-EXPOSE 80
-FROM mcr.microsoft.com/dotnet/sdk:6.0 AS build
-ARG Configuration=debug
+# Non-root cannot bind :80, so listen on 8080.
+# Blob storage moves from ../../BlobStorageFolder/ (= /) to a writable dir.
+ENV ASPNETCORE_URLS=http://+:8080 \
+    STREETCODE_Blob__BlobStorePath=/app/data/blobs/
 
-#restoring dependencies
-COPY ./Streetcode/*.sln ./
-COPY ./Streetcode/Streetcode.WebApi/*.csproj ./Streetcode.WebApi/
-COPY ./Streetcode/Streetcode.BLL/*.csproj ./Streetcode.BLL/
-COPY ./Streetcode/Streetcode.DAL/*.csproj ./Streetcode.DAL/
-COPY ./Streetcode/Streetcode.XUnitTest/*.csproj ./Streetcode.XUnitTest/
-COPY ./Streetcode/Streetcode.XIntegrationTest/*.csproj ./Streetcode.XIntegrationTest/
-COPY ./Streetcode/DbUpdate/*.csproj ./DbUpdate/
-COPY ./houses.zip ./
-RUN dotnet restore
-
-# copying other neccessary data and building application
-COPY ./Streetcode/ ./
-RUN dotnet build -c $Configuration -o /app/build
-
-# publishishing application
-FROM build AS publish
-RUN dotnet publish -c $Configuration -o /app/publish
-
-FROM base AS final
-WORKDIR /app
-COPY --from=publish /app/publish ./
-
-LABEL atom="Streetcode"
-ENTRYPOINT ["dotnet", "Streetcode.WebApi.dll", "--environment=Production"]
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Streetcode.WebApi.dll"]
