@@ -1,0 +1,10 @@
+provision_deploy_user: deploy
+provision_deploy_pubkey_path: ~/.ssh/streetcode_aws.pub
+provision_firewalld_services:
+  - ssh
+  - http
+# Enabled by the image, not needed: cockpit is a web console on 9090,
+# dhcpv6-client is unused because the VPC has no IPv6.
+provision_firewalld_remove:
+  - cockpit
+  - dhcpv6-client

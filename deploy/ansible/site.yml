@@ -1,0 +1,6 @@
+- name: Provision the host and deploy Streetcode
+  hosts: streetcode
+  become: true
+  roles:
+    - provision
+    - deploy

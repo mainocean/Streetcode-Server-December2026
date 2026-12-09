@@ -1,0 +1,9 @@
+deploy_user: deploy
+deploy_dir: /opt/streetcode
+deploy_repo: https://github.com/mainocean/Streetcode-Server-December2026.git
+deploy_version: develop
+deploy_db_name: StreetcodeDb
+deploy_http_port: 80
+# Generated once on the control machine, stored in ansible/.secrets/ (git-ignored).
+# The "Sc1-" prefix guarantees upper, lower and digit for the MS SQL policy.
+deploy_sa_password: "Sc1-{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/sa_password', chars=['ascii_letters', 'digits'], length=24) }}"

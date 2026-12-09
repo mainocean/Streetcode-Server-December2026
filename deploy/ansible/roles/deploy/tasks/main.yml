@@ -1,0 +1,60 @@
+- name: Create the application directory
+  ansible.builtin.file:
+    path: "{{ deploy_dir }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0750"
+
+- name: Check out the application
+  become: true
+  become_user: "{{ deploy_user }}"
+  ansible.builtin.git:
+    repo: "{{ deploy_repo }}"
+    version: "{{ deploy_version }}"
+    dest: "{{ deploy_dir }}"
+    # .gitmodules declares the old client as a submodule, but the tree has no
+    # gitlink for it: with recursion on, every run reports submodules_changed.
+    # The server stack does not need the client, so skip submodules.
+    recursive: false
+
+- name: Write .env with the database settings
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ deploy_dir }}/.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Publish the API on the host port (server-only override)
+  ansible.builtin.copy:
+    dest: "{{ deploy_dir }}/docker-compose.server.yml"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0644"
+    content: |
+      # Managed by Ansible. Replaces the local 127.0.0.1:5000 mapping.
+      services:
+        api:
+          ports: !override
+            - "{{ deploy_http_port }}:8080"
+
+- name: Build and start the stack
+  become: true
+  become_user: "{{ deploy_user }}"
+  ansible.builtin.command:
+    cmd: docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build --remove-orphans
+    chdir: "{{ deploy_dir }}"
+  register: deploy_compose_up
+  # Compose prints "Running" for untouched containers, so a second run reports ok
+  changed_when: deploy_compose_up.stderr is search('Created|Recreated|Started|Removed')
+
+- name: Wait until the API answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ deploy_http_port }}/swagger/index.html"
+    status_code: 200
+  register: deploy_health
+  until: deploy_health.status == 200
+  retries: 30
+  delay: 5
