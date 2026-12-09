@@ -1,8 +1,297 @@
+# Streetcode Server — DevOps fork
+
+This fork of
+[project-studying-dotnet/Streetcode-Server-December2026](https://github.com/project-studying-dotnet/Streetcode-Server-December2026)
+is where the DevOps work for the SoftServe course *DevOps and CyberSecurity*
+happens before it goes to the course repository as pull requests.
+
+[![secret-scan](https://github.com/mainocean/Streetcode-Server-December2026/actions/workflows/secret-scan.yml/badge.svg?event=pull_request)](https://github.com/mainocean/Streetcode-Server-December2026/actions/workflows/secret-scan.yml)
+[![.NET 6 (EOL)](https://img.shields.io/badge/.NET-6.0%20%28EOL%29-red?logo=dotnet)](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)
+[![License: MIT](https://img.shields.io/github/license/mainocean/Streetcode-Server-December2026)](LICENSE.md)
+
+| What | Where |
+|---|---|
+| Course server repo (upstream) | https://github.com/project-studying-dotnet/Streetcode-Server-December2026 |
+| Course client repo | https://github.com/project-studying-dotnet/Streetcode-Client-December2026 |
+| Client fork | https://github.com/mainocean/Streetcode-Client-December2026 |
+| Team board (UA-4843 .Net Project-Based Learning) | https://github.com/orgs/project-studying-dotnet/projects/31/views/1 |
+| DevOps task board (HC-NN cards) | https://trello.com/b/h3k7BiZk/historycode-streetcode-devsecops |
+
+**Branches.** `develop` is the default branch of this fork. Work goes into
+`<type>/HC-NN/<short_name>` branches and reaches `develop` only through a pull
+request. `main` mirrors the course repository.
+
+## Architecture
+
+![Infrastructure](docs/architecture/infrastructure.png)
+
+How code reaches staging:
+
+![Delivery flow](docs/architecture/delivery-flow.png)
+
+## Environments
+
+| | Local | Staging today | Staging planned |
+|---|---|---|---|
+| Where | your machine | AWS EC2, Oracle Linux 9, `eu-north-1` | the same EC2 |
+| Runtime | Docker Compose | Docker Compose | K3s |
+| Provisioning | — | Terraform + Ansible (`deploy/`) | Terraform + Ansible + Helm |
+| Address | `http://localhost:5000` | `http://<public_ip>`, admin IP only | `https://<elastic_ip>.sslip.io` |
+| Access | local only | security group: port 80 from one IP | GitHub login (oauth2-proxy) |
+| Card | HC-04 | HC-17 | HC-23 |
+
+---
+
+## Local environment
+
+One command starts MS SQL 2022 and the API with Swagger. No Visual Studio or
+SQL Server Management Studio is needed.
+
+### Requirements
+
+- Docker Engine 24+ with the Compose plugin (`docker compose version`).
+- 4 GB of free RAM: MS SQL alone needs 2 GB.
+- An x86_64 machine. The MS SQL image has no ARM build; on Apple Silicon it
+  runs only under emulation (Rosetta in Docker Desktop).
+
+### Start
+
+```bash
+cp .env.example .env
+```
+
+Set `SA_PASSWORD` in `.env`. MS SQL refuses to start unless the password has
+8+ characters with upper case, lower case and a digit or a symbol. For example:
+
+```bash
+openssl rand -base64 18
+```
+
+Then build and start the stack:
+
+```bash
+docker compose up -d --build
+```
+
+The first start takes a few minutes: the API image is built and EF Core
+migrations run when the API starts.
+
+### Check
+
+```bash
+docker compose ps
+```
+
+`mssql` must be `healthy` and `api` must be `running`. Then open
+http://localhost:5000/swagger.
+
+### What the stack does
+
+- `mssql`: MS SQL 2022 Developer with the data in the `mssql-data` volume.
+  The port is bound to `127.0.0.1` only, so the database is never reachable
+  from the network.
+- `api`: built from the hardened `Dockerfile` (Release build, non-root user,
+  read-only root filesystem, all capabilities dropped). It starts only after
+  the database is healthy.
+- `ASPNETCORE_ENVIRONMENT=Local`: Swagger is on, and the Hangfire jobs that
+  download `houses.zip` from ukrposhta.ua are not scheduled.
+- The connection string comes from `STREETCODE_ConnectionStrings__DefaultConnection`,
+  so the password committed in `appsettings*.json` is never used.
+
+### Stop and reset
+
+```bash
+docker compose down
+```
+
+Remove the database and uploaded files as well:
+
+```bash
+docker compose down -v
+```
+
+### Running the client against a local API
+
+The client calls `https://localhost:5001/api` in development
+(`src/app/api/agent.api.ts` in the client repo), while the compose API listens
+on `http://localhost:5000`. Until the client reads its API address from
+configuration (HC-25), run only the database in Docker and the API from the
+SDK:
+
+```bash
+docker compose up -d mssql
+```
+
+```bash
+export STREETCODE_ConnectionStrings__DefaultConnection="Server=127.0.0.1,1433;Database=StreetcodeDb;User Id=sa;Password=<SA_PASSWORD from .env>;TrustServerCertificate=True;MultipleActiveResultSets=true"
+```
+
+```bash
+dotnet run --project Streetcode/Streetcode.WebApi --launch-profile Streetcode_Local
+```
+
+This needs the .NET 6 SDK and a trusted development certificate
+(`dotnet dev-certs https --trust`). The `Local` profile allows CORS from
+`http://localhost:3000`, where the client dev server runs.
+
+---
+
+## Staging environment
+
+### Today: EC2 + Docker Compose
+
+An Oracle Linux 9 VM on AWS, created by Terraform and configured by Ansible.
+The code lives in `deploy/` (PR #5).
+
+- **Terraform** (`deploy/terraform`): EC2 `m7i-flex.large` (8 GB), encrypted
+  40 GB `gp3` disk, IMDSv2 required, security group with port 80 open to the
+  admin IP only. There is no inbound SSH: admin access goes through AWS SSM
+  Session Manager.
+- **Ansible `provision`**: package updates, Docker CE + Compose, hardened
+  `daemon.json`, SELinux enforcing, firewalld with only `ssh` and `http`,
+  fail2ban, SSH without root or passwords, a `deploy` user.
+- **Ansible `deploy`**: checks out `develop` into `/opt/streetcode`, writes
+  `.env` with a generated SA password, publishes the API on port 80 and waits
+  for Swagger to answer 200.
+
+#### Requirements
+
+- AWS CLI v2 with the
+  [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+  and a profile named `streetcode`.
+- Terraform 1.6+.
+- Ansible core 2.15+.
+- An SSH key pair at `~/.ssh/streetcode_aws` (`ssh-keygen -t ed25519 -f ~/.ssh/streetcode_aws`).
+
+#### 1. Create the VM
+
+```bash
+cd deploy/terraform
+```
+
+```bash
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Put your public IP into `admin_cidr` (`curl -s https://checkip.amazonaws.com`, then add `/32`).
+
+```bash
+terraform init
+```
+
+```bash
+terraform apply
+```
+
+Note the outputs: `instance_id` and `public_ip`.
+
+#### 2. Reach the VM through SSM
+
+Add this entry to `~/.ssh/config`, with `HostName` set to the `instance_id` output:
+
+```text
+Host streetcode-dev
+  HostName i-0123456789abcdef0
+  User opc
+  IdentityFile ~/.ssh/streetcode_aws
+  IdentitiesOnly yes
+  ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --profile streetcode --region eu-north-1
+```
+
+Connect once by hand to accept the host key (`host_key_checking` is on):
+
+```bash
+ssh streetcode-dev
+```
+
+#### 3. Provision and deploy
+
+```bash
+cd ../ansible
+```
+
+```bash
+cp inventory.ini.example inventory.ini
+```
+
+```bash
+ansible-galaxy collection install -r requirements.yml
+```
+
+```bash
+ansible-playbook site.yml
+```
+
+Run the playbook a second time. It must finish with `changed=0`: the roles are
+idempotent, so a repeated run only confirms the state.
+
+#### 4. Check
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://<public_ip>/swagger/index.html
+```
+
+The answer must be `200`. On the VM the stack lives in `/opt/streetcode` and
+belongs to the `deploy` user, not to `opc`:
+
+```bash
+ssh streetcode-dev 'sudo docker ps'
+```
+
+#### Day-to-day notes
+
+- **Stop the VM when it is not needed** — the account runs on the AWS Free
+  plan credits:
+  `aws ec2 stop-instances --instance-ids <instance_id>`.
+- **The public IP changes after every stop/start.** Get the new one with
+  `terraform output public_ip`.
+- **Run `terraform plan` only while the VM is running.** A stopped instance
+  reports no public IP, and Terraform then proposes to replace the VM.
+- **Redeploy** the latest `develop` by running `ansible-playbook site.yml` again.
+- **Secrets**: the SA password is generated once into
+  `deploy/ansible/.secrets/` on the control machine. Terraform state,
+  `terraform.tfvars`, `inventory.ini` and `.secrets/` are git-ignored.
+
+### Planned: K3s staging (HC-23)
+
+Agreed direction for a staging that developers can use every day, within the
+AWS Free plan ($200 of credits, about $126 for two months):
+
+- **Elastic IP** + `https://<ip>.sslip.io`: a stable address without buying a domain.
+- **K3s** on the same EC2, installed by an Ansible `k3s` role; Traefik ingress
+  with **Let's Encrypt** certificates.
+- **oauth2-proxy** in front of the app: only members of the
+  `project-studying-dotnet` GitHub organisation get in.
+- MS SQL as a StatefulSet, the API and the client as Deployments, **Redis** for
+  sessions (HC-19).
+- Images built by GitHub Actions and pushed to **GHCR**.
+- **EventBridge Scheduler** stops the VM 02:00–08:00 Europe/Kyiv; **AWS
+  Budgets** alerts on credit use.
+- Security group opens 80/443 to the internet; fail2ban and the GitHub login
+  protect the host and the app.
+
+---
+
+## Security notes
+
+- Never commit `.env`. The SA password that used to be in the repository is
+  public and must be treated as compromised.
+- `appsettings*.json` still contain secrets (including `BlobStoreKey`). Override
+  them with `STREETCODE_…` environment variables; moving them out is HC-11.
+- The Hangfire dashboard at `/dash` has no authentication (`Program.cs`).
+  Do not expose the API to the internet before it is closed (HC-24).
+
+---
+
+# Upstream README
+
+The original README of the project follows.
+
 <a href="https://softserve.academy/">
   <div align="center">
-    <img src="https://github.com/project-studying-dotnet/Streetcode-Server-September/blob/main/StreetCodeLogo.jpg" 
-        title="SoftServe IT Academy" 
-        alt="SoftServe IT Academy">
+    <img src="StreetCodeLogo.jpg"
+        title="Streetcode, a SoftServe IT Academy project"
+        alt="Streetcode logo">
   </div>
 </a>
 
@@ -15,14 +304,12 @@ Front-end part: https://github.com/project-studying-dotnet/Streetcode-Client-Dec
 >### **Mission**
 >To fill the gaps in the historical memory of Ukrainians.
 
-[![Build Status](https://img.shields.io/travis/ita-social-projects/Streetcode-Admin/master?style=flat-square)](https://travis-ci.org/github/ita-social-projects/Streetcode-Admin)
-[![Coverage Status](https://img.shields.io/gitlab/coverage/ita-social-projects/Streetcode-Admin/master?style=flat-square)](https://coveralls.io)
-[![Github Issues](https://img.shields.io/github/issues/ita-social-projects/Streetcode-Admin?style=flat-square)](https://github.com/ita-social-projects/Streetcode-Admin/issues)
-[![Pending Pull-Requests](https://img.shields.io/github/issues-pr/ita-social-projects/Streetcode-Admin?style=flat-square)](https://github.com/ita-social-projects/Streetcode-Admin/pulls)
+[![Course issues](https://img.shields.io/github/issues/project-studying-dotnet/Streetcode-Server-December2026)](https://github.com/project-studying-dotnet/Streetcode-Server-December2026/issues)
+[![Course pull requests](https://img.shields.io/github/issues-pr/project-studying-dotnet/Streetcode-Server-December2026)](https://github.com/project-studying-dotnet/Streetcode-Server-December2026/pulls)
 
 ---
 
-## Table of Contents 
+## Table of Contents
 
 - [Streetcode](#streetcode)
   - [Table of Contents](#table-of-contents)
@@ -85,7 +372,7 @@ git@github.com:ita-social-projects/StreetCode.git
    (Run project and make sure that database was created filled with data)
 
 
-### How to run local 
+### How to run local
  Run the Streetcode project than open your browser and enter https://localhost:5001/swagger/index.html url. If you had this page already opened, just reload it.
 
 ### How to connect to db locally
@@ -158,7 +445,7 @@ Gitflow is an alternative Git branching model that involves the use of feature b
 
 #### Step 2
 
-- 🍴 Fork this repo from `developer` branch and name it! A short, descriptive branch name enables your collaborators to see ongoing work at a glance. For example, `increase-test-timeout` or `add-code-of-conduct`. 
+- 🍴 Fork this repo from `developer` branch and name it! A short, descriptive branch name enables your collaborators to see ongoing work at a glance. For example, `increase-test-timeout` or `add-code-of-conduct`.
 
 #### Step 3
 
@@ -166,8 +453,8 @@ Gitflow is an alternative Git branching model that involves the use of feature b
 
 #### Step 4
 
-- :chart_with_upwards_trend: Commit and push your changes to your branch. 
-Give each commit a descriptive message to help you and future contributors understand what changes the commit contains. 
+- :chart_with_upwards_trend: Commit and push your changes to your branch.
+Give each commit a descriptive message to help you and future contributors understand what changes the commit contains.
 For example, `fix typo` or `increase rate limit`. Note: you don't need to commit every line of your code in separate commits.
 
 #### Step 5
@@ -180,7 +467,7 @@ For example, `fix typo` or `increase rate limit`. Note: you don't need to commit
 
 #### Step 7
 
-- :raising_hand: Assign reviewers! Reviewers should leave questions, comments, and suggestions. After receiving comments, improve the code. Get Approved status on the request and be satisfied with it! 
+- :raising_hand: Assign reviewers! Reviewers should leave questions, comments, and suggestions. After receiving comments, improve the code. Get Approved status on the request and be satisfied with it!
 
 #### Step 8
 
@@ -194,9 +481,9 @@ For example, `fix typo` or `increase rate limit`. Note: you don't need to commit
 
 Oops, some fixed needs to be done immediately? Use this guide for Hotfixes!
 
-Some fixes will be needed due to the nature of Gitflow. You would have to do a 'hotfix' or something outside of the normal process, but it's simply part of our normal process. 
+Some fixes will be needed due to the nature of Gitflow. You would have to do a 'hotfix' or something outside of the normal process, but it's simply part of our normal process.
 
-#### Step 1 
+#### Step 1
 
 - :fire: To implement an urgent change, a Hotfix branch is created off the `developer` branch to test and implement the fix.
 
@@ -214,11 +501,11 @@ Some fixes will be needed due to the nature of Gitflow. You would have to do a '
 
 ***Project manager***
 
-[![@IrynaZavushchak](https://avatars.githubusercontent.com/u/45690640?s=100&v=4)](https://github.com/IrynaZavushchak) 
+[![@IrynaZavushchak](https://avatars.githubusercontent.com/u/45690640?s=100&v=4)](https://github.com/IrynaZavushchak)
 
 ***Tech expert***
 
-[![@LanchevychMaxym](https://avatars.githubusercontent.com/u/47561209?s=100&v=4)](https://github.com/LanchevychMaxym) 
+[![@LanchevychMaxym](https://avatars.githubusercontent.com/u/47561209?s=100&v=4)](https://github.com/LanchevychMaxym)
 
 ***Business analyst***
 
@@ -226,7 +513,7 @@ Some fixes will be needed due to the nature of Gitflow. You would have to do a '
 
 ***Dev team***
 
-[![@Kotusyk](https://avatars.githubusercontent.com/u/72945528?s=100&v=4)](https://github.com/Kotusyk) 
+[![@Kotusyk](https://avatars.githubusercontent.com/u/72945528?s=100&v=4)](https://github.com/Kotusyk)
 [![@Kasterov](https://avatars.githubusercontent.com/u/96317477?s=100&v=4)](https://github.com/Kasterov)
 [![@Katerix](https://avatars.githubusercontent.com/u/92515141?s=100&v=4)](https://github.com/Katerix)
 [![@Tysyatsky](https://avatars.githubusercontent.com/u/77460353?s=100&v=4)](https://github.com/Tysyatsky)
