@@ -5,6 +5,10 @@ This fork of
 is where the DevOps work for the SoftServe course *DevOps and CyberSecurity*
 happens before it goes to the course repository as pull requests.
 
+[![secret-scan](https://github.com/mainocean/Streetcode-Server-December2026/actions/workflows/secret-scan.yml/badge.svg?event=pull_request)](https://github.com/mainocean/Streetcode-Server-December2026/actions/workflows/secret-scan.yml)
+[![.NET 6 (EOL)](https://img.shields.io/badge/.NET-6.0%20%28EOL%29-red?logo=dotnet)](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)
+[![License: MIT](https://img.shields.io/github/license/mainocean/Streetcode-Server-December2026)](LICENSE.md)
+
 | What | Where |
 |---|---|
 | Course server repo (upstream) | https://github.com/project-studying-dotnet/Streetcode-Server-December2026 |
@@ -300,10 +304,8 @@ Front-end part: https://github.com/project-studying-dotnet/Streetcode-Client-Dec
 >### **Mission**
 >To fill the gaps in the historical memory of Ukrainians.
 
-[![Build Status](https://img.shields.io/travis/ita-social-projects/Streetcode-Admin/master?style=flat-square)](https://travis-ci.org/github/ita-social-projects/Streetcode-Admin)
-[![Coverage Status](https://img.shields.io/gitlab/coverage/ita-social-projects/Streetcode-Admin/master?style=flat-square)](https://coveralls.io)
-[![Github Issues](https://img.shields.io/github/issues/ita-social-projects/Streetcode-Admin?style=flat-square)](https://github.com/ita-social-projects/Streetcode-Admin/issues)
-[![Pending Pull-Requests](https://img.shields.io/github/issues-pr/ita-social-projects/Streetcode-Admin?style=flat-square)](https://github.com/ita-social-projects/Streetcode-Admin/pulls)
+[![Course issues](https://img.shields.io/github/issues/project-studying-dotnet/Streetcode-Server-December2026)](https://github.com/project-studying-dotnet/Streetcode-Server-December2026/issues)
+[![Course pull requests](https://img.shields.io/github/issues-pr/project-studying-dotnet/Streetcode-Server-December2026)](https://github.com/project-studying-dotnet/Streetcode-Server-December2026/pulls)
 
 ---
 
