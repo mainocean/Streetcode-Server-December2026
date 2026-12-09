@@ -104,6 +104,16 @@
     state: enabled
   loop: "{{ provision_firewalld_services }}"
 
+# The Oracle Linux image enables cockpit (web console on 9090) and
+# dhcpv6-client in the default zone. Neither is needed here.
+- name: Remove services the image enables by default
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: disabled
+  loop: "{{ provision_firewalld_remove }}"
+
 - name: Ban repeated SSH failures
   ansible.builtin.copy:
     dest: /etc/fail2ban/jail.d/sshd.local

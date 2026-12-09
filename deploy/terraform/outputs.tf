@@ -4,10 +4,16 @@ output "public_ip" {
 }
 
 output "ami" {
-  description = "Which image was used: check the owner is Oracle"
-  value       = "${data.aws_ami.oracle_linux_9.name} (${data.aws_ami.oracle_linux_9.id})"
+  description = "Which image was used: the AMI imported from Oracle's AWS build"
+  value       = "${data.aws_ami.oracle_linux_9.tags["Name"]} (${data.aws_ami.oracle_linux_9.id})"
+}
+
+output "instance_id" {
+  description = "HostName of the streetcode-dev entry in ~/.ssh/config (SSH goes through SSM)"
+  value       = aws_instance.app.id
 }
 
 output "ssh" {
-  value = "ssh -i ~/.ssh/streetcode_aws ec2-user@${aws_instance.app.public_ip}"
+  description = "Port 22 is closed: log in through the SSM ProxyCommand"
+  value       = "ssh streetcode-dev"
 }

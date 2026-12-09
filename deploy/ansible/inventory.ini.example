@@ -1,7 +1,18 @@
-# Copy to inventory.ini (git-ignored) and put the IP from `terraform output public_ip`.
+# Copy to inventory.ini (git-ignored).
+# Port 22 is closed in the security group: Ansible reaches the host through
+# SSM Session Manager. Add this entry to ~/.ssh/config, with HostName set to
+# `terraform output instance_id` (needs the AWS CLI Session Manager plugin):
+#
+#   Host streetcode-dev
+#     HostName i-0123456789abcdef0
+#     User opc
+#     IdentityFile ~/.ssh/streetcode_aws
+#     IdentitiesOnly yes
+#     ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --profile streetcode --region eu-north-1
+#
+# Then accept the host key once with a plain `ssh streetcode-dev`.
 [streetcode]
-dev ansible_host=203.0.113.20
+dev ansible_host=streetcode-dev
 
 [streetcode:vars]
-ansible_user=ec2-user
-ansible_ssh_private_key_file=~/.ssh/streetcode_aws
+ansible_user=opc

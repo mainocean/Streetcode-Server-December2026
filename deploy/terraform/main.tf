@@ -1,11 +1,12 @@
-# Official Oracle Linux 9 image, newest build.
+# Oracle publishes no AMIs in eu-north-1, so the image is imported into this
+# account from Oracle's official AWS build (yum.oracle.com, SHA256 verified).
 data "aws_ami" "oracle_linux_9" {
   most_recent = true
-  owners      = [var.ami_owner_id]
+  owners      = ["self"]
 
   filter {
-    name   = "name"
-    values = ["OL9.*-x86_64-HVM-*"]
+    name   = "tag:Name"
+    values = [var.ami_name_tag]
   }
 
   filter {
@@ -29,19 +30,15 @@ resource "aws_key_pair" "admin" {
 }
 
 resource "aws_security_group" "app" {
-  name        = "streetcode-app"
+  name = "streetcode-app"
+  # Changing the description forces a replacement of the group, so it keeps
+  # its original text: SSH now goes through SSM, see the note below.
   description = "Streetcode dev stand: SSH and HTTP from allowed IPs only, MS SQL never exposed"
   vpc_id      = data.aws_vpc.default.id
 }
 
-resource "aws_vpc_security_group_ingress_rule" "ssh" {
-  security_group_id = aws_security_group.app.id
-  description       = "SSH from the admin IP"
-  cidr_ipv4         = var.admin_cidr
-  ip_protocol       = "tcp"
-  from_port         = 22
-  to_port           = 22
-}
+# No inbound SSH: admin access goes through SSM Session Manager
+# (Default Host Management Configuration), see ~/.ssh/config ProxyCommand.
 
 resource "aws_vpc_security_group_ingress_rule" "http" {
   security_group_id = aws_security_group.app.id

@@ -1,17 +1,17 @@
 variable "region" {
-  description = "AWS region for all resources"
+  description = "AWS region for all resources: the Free plan SCP allows only the project region"
   type        = string
-  default     = "eu-central-1"
+  default     = "eu-north-1"
 }
 
 variable "aws_profile" {
-  description = "AWS CLI profile (SSO, no static keys)"
+  description = "AWS CLI profile of the IAM user that runs Terraform"
   type        = string
   default     = "streetcode"
 }
 
 variable "admin_cidr" {
-  description = "Your public IP as /32: the only source allowed to SSH"
+  description = "Your public IP as /32: the default source allowed to open the site on port 80"
   type        = string
 
   validation {
@@ -33,19 +33,19 @@ variable "ssh_public_key_path" {
 }
 
 variable "instance_type" {
-  description = "MS SQL needs >= 2 GB RAM; with the API, 4 GB (t3.medium)"
+  description = "MS SQL + the API + image builds on the host: 8 GB. The Free plan runs only free-tier-eligible types"
   type        = string
-  default     = "t3.medium"
+  default     = "m7i-flex.large"
 }
 
 variable "root_volume_gb" {
-  description = "Root disk size, GB"
+  description = "Root disk size, GB: the Oracle AWS image itself is 37 GB"
   type        = number
-  default     = 30
+  default     = 40
 }
 
-variable "ami_owner_id" {
-  description = "AWS account that publishes the official Oracle Linux AMIs (verify before the first apply)"
+variable "ami_name_tag" {
+  description = "Name tag of the AMI imported from Oracle's official AWS image"
   type        = string
-  default     = "131827586825"
+  default     = "ol9u8-x86_64-aws-b294"
 }

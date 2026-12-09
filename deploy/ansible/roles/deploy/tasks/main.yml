@@ -13,6 +13,10 @@
     repo: "{{ deploy_repo }}"
     version: "{{ deploy_version }}"
     dest: "{{ deploy_dir }}"
+    # .gitmodules declares the old client as a submodule, but the tree has no
+    # gitlink for it: with recursion on, every run reports submodules_changed.
+    # The server stack does not need the client, so skip submodules.
+    recursive: false
 
 - name: Write .env with the database settings
   ansible.builtin.template:
