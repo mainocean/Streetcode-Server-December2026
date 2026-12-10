@@ -248,6 +248,9 @@ ssh streetcode-dev 'sudo docker ps'
 - **Run `terraform plan` only while the VM is running.** A stopped instance
   reports no public IP, and Terraform then proposes to replace the VM.
 - **Redeploy** the latest `develop` by running `ansible-playbook site.yml` again.
+- **Every command by task**, including starting staging and updating
+  `admin_cidr` when your IP changes:
+  [docs/runbook/commands-by-task.md](docs/runbook/commands-by-task.md).
 - **Secrets**: the SA password is generated once into
   `deploy/ansible/.secrets/` on the control machine. Terraform state,
   `terraform.tfvars`, `inventory.ini` and `.secrets/` are git-ignored.
