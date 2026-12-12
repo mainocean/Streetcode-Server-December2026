@@ -1,0 +1,153 @@
+# HC-05: build, unit tests and a coverage gate on every PR.
+#
+# * build-test: restore -> build -> XUnitTest with coverlet (cobertura).
+#   On a pull request, diff-cover checks ONLY the lines changed by the PR
+#   and fails below MIN_DIFF_COVERAGE. The project as a whole is at 0% today,
+#   so a project-wide threshold would block everything; the diff gate makes
+#   every new change bring its own tests instead.
+# * coverage-comment: posts (and keeps updating) one PR comment with the
+#   coverage of the changed lines. Separate job, so only it gets write access.
+#
+# Security notes: only actions/* are used, all pinned by SHA; read-only token
+# by default; untrusted values go through env, never into scripts directly.
+name: ci
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  SOLUTION: Streetcode/Streetcode.sln
+  UNIT_TESTS: Streetcode/Streetcode.XUnitTest/Streetcode.XUnitTest.csproj
+  MIN_DIFF_COVERAGE: "80"
+  DIFF_COVER_VERSION: "12.0.0"
+
+jobs:
+  build-test:
+    name: build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # diff-cover needs the base branch
+          persist-credentials: false
+
+      - name: Set up .NET 6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "6.0.x"
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore "${SOLUTION}"
+
+      - name: Build
+        run: dotnet build "${SOLUTION}" --configuration Release --no-restore
+
+      - name: Unit tests with coverage
+        run: >-
+          dotnet test "${UNIT_TESTS}"
+          --configuration Release --no-build
+          /p:CollectCoverage=true
+          /p:CoverletOutputFormat=cobertura
+          /p:CoverletOutput="${RUNNER_TEMP}/coverage/"
+
+      - name: Set up Python
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Coverage of changed lines (gate)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet "diff-cover==${DIFF_COVER_VERSION}"
+          mkdir -p "${RUNNER_TEMP}/report"
+          diff-cover "${RUNNER_TEMP}/coverage/coverage.cobertura.xml" \
+            --compare-branch "origin/${BASE_REF}" \
+            --fail-under "${MIN_DIFF_COVERAGE}" \
+            --markdown-report "${RUNNER_TEMP}/report/coverage.md"
+
+      - name: Job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          xml="${RUNNER_TEMP}/coverage/coverage.cobertura.xml"
+          if [ -f "${xml}" ]; then
+            rate=$(grep -o -m1 'line-rate="[0-9.]*"' "${xml}" | grep -o '[0-9.]*')
+            echo "**Project line coverage:** $(awk -v r="${rate}" 'BEGIN{printf "%.1f%%", r*100}')" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          if [ -f "${RUNNER_TEMP}/report/coverage.md" ]; then
+            cat "${RUNNER_TEMP}/report/coverage.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            ${{ runner.temp }}/coverage/
+            ${{ runner.temp }}/report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  coverage-comment:
+    name: coverage comment
+    needs: build-test
+    # always(): the comment also explains a failed gate
+    if: >-
+      always() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: coverage
+
+      - name: Post or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          GATE: ${{ needs.build-test.result }}
+        run: |
+          set -euo pipefail
+          report=$(find coverage -name coverage.md -print -quit)
+          {
+            echo "### Coverage of changed lines"
+            echo
+            echo "Gate: at least ${MIN_DIFF_COVERAGE}% of the changed lines covered by unit tests — **${GATE}**."
+            echo
+            if [ -n "${report}" ]; then cat "${report}"; else echo "_No report: the build or the tests failed before diff-cover ran._"; fi
+          } > comment.md
+          gh pr comment "${PR}" --edit-last --create-if-none --body-file comment.md
