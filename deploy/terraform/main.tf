@@ -133,9 +133,11 @@ resource "aws_instance" "edge" {
   instance_type = var.edge_instance_type
   key_name      = aws_key_pair.admin.key_name
   # Same subnet, so same AZ as the API VM: traffic between AZs is billed
-  subnet_id                   = aws_instance.app.subnet_id
-  vpc_security_group_ids      = [aws_security_group.edge.id]
-  associate_public_ip_address = true
+  subnet_id              = aws_instance.app.subnet_id
+  vpc_security_group_ids = [aws_security_group.edge.id]
+  # No auto-assigned public IP: the Elastic IP is the only public address,
+  # so the VM is never reachable on a throwaway one
+  associate_public_ip_address = false
 
   metadata_options {
     http_endpoint               = "enabled"

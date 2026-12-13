@@ -28,7 +28,8 @@
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    # Traverse only: nginx reaches the web root, nobody lists /var/www
+    mode: "0711"
 
 - name: Copy the client build
   ansible.builtin.copy:
@@ -36,7 +37,7 @@
     dest: /var/www/client-dist.tar.gz
     owner: root
     group: root
-    mode: "0644"
+    mode: "0600"
   register: edge_build
 
 # Start from an empty directory: old hashed bundles would pile up otherwise
@@ -75,7 +76,8 @@
     dest: /etc/nginx/nginx.conf
     owner: root
     group: root
-    mode: "0644"
+    # Read by the nginx master, which runs as root
+    mode: "0640"
     validate: nginx -t -c %s
   notify: Reload nginx
 
