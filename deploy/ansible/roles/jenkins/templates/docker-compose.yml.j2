@@ -1,0 +1,34 @@
+# Managed by Ansible (roles/jenkins, HC-15). Do not edit on the host.
+name: jenkins
+
+services:
+  controller:
+    build:
+      context: .
+      args:
+        JENKINS_IMAGE: {{ jenkins_image }}
+    image: streetcode-jenkins:local
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: {{ jenkins_java_opts }}
+      CASC_JENKINS_CONFIG: /etc/jenkins/casc.yaml
+      # JCasC resolves ${name} from files in this directory
+      SECRETS: /run/secrets
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - ./casc.yaml:/etc/jenkins/casc.yaml:ro,Z
+      - ./secrets:/run/secrets:ro,Z
+    ports:
+      # Loopback only: open the UI through an SSM port-forward
+      - "127.0.0.1:{{ jenkins_http_port }}:8080"
+    extra_hosts:
+      # The build agent is the host itself, reached over SSH
+      - "host.docker.internal:host-gateway"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: {{ jenkins_memory_limit }}
+    pids_limit: 512
+
+volumes:
+  jenkins_home:

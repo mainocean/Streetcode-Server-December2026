@@ -1,0 +1,35 @@
+# HC-15: Jenkins controller in Docker on the staging VM, builds on the host.
+#
+# The controller runs no builds (numExecutors: 0). Builds run on the host as
+# jenkins_agent_user, reached over SSH from the controller container: only the
+# host can use the instance role through IMDS (hop limit 1 keeps containers
+# away from it), which the ECR push stage will need.
+
+jenkins_dir: /opt/jenkins
+# UI on loopback only; open it through an SSM port-forward (see README).
+jenkins_http_port: 8081
+# Official LTS image on Java 21. Pin to a digest once the first build is green:
+# jenkins/jenkins:lts-jdk21@sha256:<digest from `docker images --digests`>
+jenkins_image: jenkins/jenkins:lts-jdk21
+jenkins_memory_limit: 1536m
+jenkins_java_opts: -Djenkins.install.runSetupWizard=false -Xmx1g
+
+# Generated once on the control machine, kept in ansible/.secrets/ (git-ignored).
+jenkins_admin_password: "{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/jenkins_admin_password', chars=['ascii_letters', 'digits'], length=24) }}"
+
+# Build agent on the host
+jenkins_agent_user: jenkins-agent
+jenkins_agent_dir: /opt/jenkins-agent
+jenkins_agent_executors: 2
+# Docker bridge networks the controller can connect from (docker default pools)
+jenkins_agent_ssh_from: 172.16.0.0/12,192.168.0.0/16
+
+# Image scanner on the host, same version and checksum as in GreenCity CI
+jenkins_trivy_version: "0.76.2"
+jenkins_trivy_sha256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+
+# Pipeline job created by JCasC + Job DSL
+jenkins_repo_url: https://github.com/mainocean/Streetcode-Server-December2026.git
+jenkins_repo_branch: develop
+# SCM polling: no inbound webhook, so the UI never faces the internet
+jenkins_poll_schedule: H/5 * * * *

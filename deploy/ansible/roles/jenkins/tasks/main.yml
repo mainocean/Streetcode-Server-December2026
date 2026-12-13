@@ -1,0 +1,162 @@
+# --- Build agent on the host ------------------------------------------------
+
+- name: Install Java for the Jenkins agent
+  ansible.builtin.dnf:
+    name: java-21-openjdk-headless
+    state: present
+
+- name: Create the build agent user
+  ansible.builtin.user:
+    name: "{{ jenkins_agent_user }}"
+    groups: docker
+    append: true
+    shell: /bin/bash
+    create_home: true
+
+- name: Create the agent work directory
+  ansible.builtin.file:
+    path: "{{ jenkins_agent_dir }}"
+    state: directory
+    owner: "{{ jenkins_agent_user }}"
+    group: "{{ jenkins_agent_user }}"
+    mode: "0750"
+
+# Pipeline steps run in containers (dotnet SDK) with the workspace mounted
+# from here; under SELinux enforcing they need the container_file_t type.
+- name: Label the agent directory for container mounts
+  ansible.builtin.command:
+    cmd: semanage fcontext -a -t container_file_t "{{ jenkins_agent_dir }}(/.*)?"
+  register: jenkins_fcontext
+  changed_when: jenkins_fcontext.rc == 0
+  failed_when: jenkins_fcontext.rc != 0 and 'already defined' not in jenkins_fcontext.stderr
+  notify: Restore SELinux labels on the agent directory
+
+- name: Download Trivy (checksum pinned)
+  ansible.builtin.get_url:
+    url: "https://github.com/aquasecurity/trivy/releases/download/v{{ jenkins_trivy_version }}/trivy_{{ jenkins_trivy_version }}_Linux-64bit.tar.gz"
+    dest: "/tmp/trivy_{{ jenkins_trivy_version }}.tar.gz"
+    checksum: "sha256:{{ jenkins_trivy_sha256 }}"
+    mode: "0600"
+
+- name: Install Trivy
+  ansible.builtin.unarchive:
+    src: "/tmp/trivy_{{ jenkins_trivy_version }}.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [trivy]
+    # Only root and the build agent run the scanner
+    owner: root
+    group: "{{ jenkins_agent_user }}"
+    mode: "0750"
+
+# --- Controller: keys and secrets -------------------------------------------
+
+- name: Create the controller directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ jenkins_dir }}", owner: root, mode: "0750" }
+    # uid 1000 is the jenkins user inside the official image
+    - { path: "{{ jenkins_dir }}/secrets", owner: "1000", mode: "0700" }
+
+- name: Generate the controller-to-agent SSH key
+  ansible.builtin.command:
+    cmd: ssh-keygen -q -t ed25519 -N "" -C jenkins-controller -f {{ jenkins_dir }}/secrets/agent_ssh_key
+    creates: "{{ jenkins_dir }}/secrets/agent_ssh_key"
+  notify: Restart Jenkins
+
+- name: Restrict the agent key files
+  ansible.builtin.file:
+    path: "{{ jenkins_dir }}/secrets/{{ item }}"
+    owner: "1000"
+    group: "1000"
+    mode: "0400"
+  loop:
+    - agent_ssh_key
+    - agent_ssh_key.pub
+
+- name: Read the agent public key
+  ansible.builtin.slurp:
+    src: "{{ jenkins_dir }}/secrets/agent_ssh_key.pub"
+  register: jenkins_agent_pubkey
+
+# restrict: no pty, no forwarding; from=: only the Docker bridge networks
+- name: Authorize the controller key for the agent user
+  ansible.posix.authorized_key:
+    user: "{{ jenkins_agent_user }}"
+    key: "{{ jenkins_agent_pubkey.content | b64decode }}"
+    key_options: 'restrict,from="{{ jenkins_agent_ssh_from }}"'
+    exclusive: true
+
+- name: Write the admin password for JCasC
+  ansible.builtin.copy:
+    dest: "{{ jenkins_dir }}/secrets/admin_password"
+    content: "{{ jenkins_admin_password }}"
+    owner: "1000"
+    group: "1000"
+    mode: "0400"
+  no_log: true
+  notify: Restart Jenkins
+
+# The controller pins the host key instead of trusting on first use
+- name: Read the host SSH key for host key verification
+  ansible.builtin.slurp:
+    src: /etc/ssh/ssh_host_ed25519_key.pub
+  register: jenkins_host_key_file
+
+- name: Keep the host key type and value
+  ansible.builtin.set_fact:
+    jenkins_agent_host_key: "{{ (jenkins_host_key_file.content | b64decode).split()[0:2] | join(' ') }}"
+
+# --- Controller: image, configuration, container ----------------------------
+
+- name: Copy the controller image files
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ jenkins_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop:
+    - Dockerfile
+    - plugins.txt
+
+- name: Write the compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ jenkins_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Write the JCasC configuration
+  ansible.builtin.template:
+    src: casc.yaml.j2
+    dest: "{{ jenkins_dir }}/casc.yaml"
+    owner: "1000"
+    group: "1000"
+    mode: "0440"
+  notify: Restart Jenkins
+
+- name: Build and start the controller
+  ansible.builtin.command:
+    cmd: docker compose up -d --build --remove-orphans
+    chdir: "{{ jenkins_dir }}"
+  register: jenkins_compose_up
+  changed_when: jenkins_compose_up.stderr is search('Created|Recreated|Started|Removed')
+
+- name: Apply pending restarts before the health check
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the Jenkins login page answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ jenkins_http_port }}/login"
+    status_code: 200
+  register: jenkins_health
+  until: jenkins_health.status == 200
+  retries: 36
+  delay: 5

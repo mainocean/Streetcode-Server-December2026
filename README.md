@@ -164,6 +164,9 @@ The code lives in `deploy/` (PR #5).
 - **Ansible `deploy`**: checks out `develop` into `/opt/streetcode`, writes
   `.env` with a generated SA password and file encryption key, publishes the API on port 80 and waits
   for Swagger to answer 200.
+- **Ansible `jenkins`** (HC-15): Jenkins controller in Docker on `127.0.0.1:8081`,
+  configured by JCasC, and a build agent on the host (`jenkins-agent` user,
+  Trivy). See [5. Jenkins](#5-jenkins).
 
 #### Requirements
 
@@ -249,6 +252,37 @@ belongs to the `deploy` user, not to `opc`:
 ssh streetcode-dev 'sudo docker ps'
 ```
 
+#### 5. Jenkins
+
+Jenkins is required by the course mentors and runs alongside the GitHub Actions
+workflows, not instead of them. `ansible-playbook site.yml` installs it; to
+apply only the Jenkins role:
+
+```bash
+ansible-playbook site.yml --tags jenkins
+```
+
+- **Controller**: `/opt/jenkins` on the VM, Docker Compose project `jenkins`,
+  configured entirely by JCasC (`deploy/ansible/roles/jenkins/templates/casc.yaml.j2`):
+  changes made in the UI are overwritten on the next restart. It runs no builds.
+- **Agent**: the host itself, user `jenkins-agent` (in the `docker` group),
+  reached from the controller over SSH with a generated key restricted to the
+  Docker networks and a pinned host key. Only the host can use the instance
+  role, which the ECR push will need.
+- **Job** `streetcode-server`: polls `develop` every 5 minutes and runs the
+  [`Jenkinsfile`](Jenkinsfile): build and test in the .NET 6 SDK container,
+  `docker build`, Trivy report (fixable CRITICAL findings mark the build
+  unstable).
+- **No inbound port**: the UI listens on `127.0.0.1:8081` only. Open it through
+  the SSM tunnel and go to <http://localhost:8081>:
+
+```bash
+ssh -N -L 8081:127.0.0.1:8081 streetcode-dev
+```
+
+- **Login**: `admin`; the password is generated once into
+  `deploy/ansible/.secrets/jenkins_admin_password` on the control machine.
+
 #### Day-to-day notes
 
 - **Stop the VM when it is not needed** — the account runs on the AWS Free
@@ -290,8 +324,12 @@ AWS Free plan ($200 of credits, about $126 for two months):
 
 - Never commit `.env`. The SA password that used to be in the repository is
   public and must be treated as compromised.
-- `appsettings*.json` still contain secrets (including `BlobStoreKey`). Override
-  them with `STREETCODE_…` environment variables; moving them out is HC-11.
+- `appsettings*.json` carry no secrets (HC-11): connection strings, keys and
+  tokens come from `STREETCODE_…` environment variables, set from `.env`.
+- Jenkins (HC-15): the `jenkins-agent` user is in the `docker` group, which is
+  equivalent to root on the VM. Acceptable for a single-purpose staging VM;
+  do not reuse this setup on a shared host. The UI is never published: it
+  listens on loopback and is reached through SSM only.
 - The Hangfire dashboard at `/dash` has no authentication (`Program.cs`).
   Do not expose the API to the internet before it is closed (HC-24).
 
