@@ -67,6 +67,13 @@ Set `SA_PASSWORD` in `.env`. MS SQL refuses to start unless the password has
 openssl rand -base64 18
 ```
 
+Set `BLOB_STORE_KEY` in `.env` too: the AES key for stored files, exactly
+32 characters. `appsettings.json` no longer ships one. For example:
+
+```bash
+openssl rand -hex 16
+```
+
 Then build and start the stack:
 
 ```bash
@@ -127,6 +134,10 @@ export STREETCODE_ConnectionStrings__DefaultConnection="Server=127.0.0.1,1433;Da
 ```
 
 ```bash
+export STREETCODE_Blob__BlobStoreKey="<BLOB_STORE_KEY from .env>"
+```
+
+```bash
 dotnet run --project Streetcode/Streetcode.WebApi --launch-profile Streetcode_Local
 ```
 
@@ -151,7 +162,7 @@ The code lives in `deploy/` (PR #5).
   `daemon.json`, SELinux enforcing, firewalld with only `ssh` and `http`,
   fail2ban, SSH without root or passwords, a `deploy` user.
 - **Ansible `deploy`**: checks out `develop` into `/opt/streetcode`, writes
-  `.env` with a generated SA password, publishes the API on port 80 and waits
+  `.env` with a generated SA password and file encryption key, publishes the API on port 80 and waits
   for Swagger to answer 200.
 
 #### Requirements
