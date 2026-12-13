@@ -39,6 +39,11 @@ services:
       # AES key for stored files: exactly 32 ASCII characters, kept in .env.
       # appsettings.json no longer ships one (HC-11).
       STREETCODE_Blob__BlobStoreKey: ${BLOB_STORE_KEY:?set BLOB_STORE_KEY in .env (32 characters)}
+      # Optional integrations: empty values keep the API running with the
+      # feature off (donations, Instagram feed, feedback emails).
+      STREETCODE_Payment__Token: ${MONOBANK_TOKEN:-}
+      STREETCODE_Instagram__InstagramToken: ${INSTAGRAM_TOKEN:-}
+      STREETCODE_EmailConfiguration__Password: ${SMTP_PASSWORD:-}
     volumes:
       - blobs:/app/data/blobs
     ports:

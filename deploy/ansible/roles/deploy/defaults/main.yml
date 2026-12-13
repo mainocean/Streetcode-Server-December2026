@@ -10,3 +10,8 @@ deploy_sa_password: "Sc1-{{ lookup('ansible.builtin.password', playbook_dir + '/
 # AES key for stored files (Blob:BlobStoreKey): exactly 32 ASCII characters.
 # Generated once like the SA password and never committed (HC-11).
 deploy_blob_store_key: "{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/blob_store_key', chars=['ascii_letters', 'digits'], length=32) }}"
+# Optional integration secrets (HC-11). Put a value into ansible/.secrets/<name>
+# (git-ignored) to enable the feature on the server; a missing file means empty.
+deploy_monobank_token: "{{ lookup('ansible.builtin.file', playbook_dir + '/.secrets/monobank_token', errors='ignore') | default('', true) }}"
+deploy_instagram_token: "{{ lookup('ansible.builtin.file', playbook_dir + '/.secrets/instagram_token', errors='ignore') | default('', true) }}"
+deploy_smtp_password: "{{ lookup('ansible.builtin.file', playbook_dir + '/.secrets/smtp_password', errors='ignore') | default('', true) }}"
