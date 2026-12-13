@@ -36,6 +36,9 @@ services:
       ASPNETCORE_ENVIRONMENT: Local
       STREETCODE_ConnectionStrings__DefaultConnection: >-
         Server=mssql,1433;Database=${DB_NAME:-StreetcodeDb};User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=true
+      # AES key for stored files: exactly 32 ASCII characters, kept in .env.
+      # appsettings.json no longer ships one (HC-11).
+      STREETCODE_Blob__BlobStoreKey: ${BLOB_STORE_KEY:?set BLOB_STORE_KEY in .env (32 characters)}
     volumes:
       - blobs:/app/data/blobs
     ports:
