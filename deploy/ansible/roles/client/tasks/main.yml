@@ -1,0 +1,73 @@
+# HC-31: build the React client on the API VM (Docker, 8 GB) and hand the
+# static files to the edge VM through the control machine. The edge VM has
+# 2 GB and no Docker: npm run build does not fit there.
+
+- name: Create the client directory
+  ansible.builtin.file:
+    path: "{{ client_dir }}"
+    state: directory
+    owner: "{{ client_user }}"
+    group: "{{ client_user }}"
+    mode: "0750"
+
+- name: Check out the client
+  become: true
+  become_user: "{{ client_user }}"
+  ansible.builtin.git:
+    repo: "{{ client_repo }}"
+    version: "{{ client_version }}"
+    dest: "{{ client_dir }}/src"
+  register: client_git
+
+- name: Look for a previous build
+  ansible.builtin.stat:
+    path: "{{ client_dir }}/client-dist.tar.gz"
+  register: client_previous
+
+- name: Look up the deploy user's IDs for the build container
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ client_user }}"
+
+# Runs as the deploy user inside the container, so the files on the host are
+# not owned by root. Only the source directory is mounted. HOME=/tmp keeps the
+# npm cache out of the checkout.
+# npm install, not npm ci: the client repo git-ignores package-lock.json, so
+# dependency versions float between builds (noted for developers in HC-25).
+- name: Build the client
+  become: true
+  become_user: "{{ client_user }}"
+  when: client_git.changed or not client_previous.stat.exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --user
+      - "{{ ansible_facts.getent_passwd[client_user][1] }}:{{ ansible_facts.getent_passwd[client_user][2] }}"
+      - --env
+      - HOME=/tmp
+      - --volume
+      - "{{ client_dir }}/src:/app:Z"
+      - --workdir
+      - /app
+      - "{{ client_node_image }}"
+      - sh
+      - -c
+      - npm install --no-audit --no-fund && npm run build
+  register: client_build
+  changed_when: true
+
+- name: Pack the built files
+  become: true
+  become_user: "{{ client_user }}"
+  when: client_build is changed
+  ansible.builtin.command:
+    cmd: tar -czf {{ client_dir }}/client-dist.tar.gz -C {{ client_dir }}/src/dist .
+  changed_when: true
+
+- name: Bring the build to the control machine
+  ansible.builtin.fetch:
+    src: "{{ client_dir }}/client-dist.tar.gz"
+    dest: "{{ client_artifact }}"
+    flat: true

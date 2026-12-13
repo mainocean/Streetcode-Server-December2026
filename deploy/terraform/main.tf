@@ -40,13 +40,15 @@ resource "aws_security_group" "app" {
 # No inbound SSH: admin access goes through SSM Session Manager
 # (Default Host Management Configuration), see ~/.ssh/config ProxyCommand.
 
+# HC-31: the API VM no longer faces the internet on port 80. Only the edge VM
+# reaches it, by security group reference rather than by address.
 resource "aws_vpc_security_group_ingress_rule" "http" {
-  security_group_id = aws_security_group.app.id
-  description       = "HTTP to the API"
-  cidr_ipv4         = coalesce(var.http_cidr, var.admin_cidr)
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+  security_group_id            = aws_security_group.app.id
+  description                  = "HTTP to the API from the edge VM only"
+  referenced_security_group_id = aws_security_group.edge.id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
 }
 
 resource "aws_vpc_security_group_egress_rule" "all" {
@@ -98,5 +100,58 @@ resource "aws_eip" "site" {
 
 resource "aws_eip_association" "site" {
   allocation_id = aws_eip.site.id
-  instance_id   = aws_instance.app.id
+  instance_id   = aws_instance.edge.id
+}
+
+# HC-31: the edge VM is the only public entry point. Host nginx (no Docker)
+# serves the built client and proxies /api and /swagger to the API VM.
+# t3.small: about $0.02/h, a fifth of the API VM.
+resource "aws_security_group" "edge" {
+  name        = "streetcode-edge"
+  description = "Streetcode edge: the site on port 80 from allowed IPs only"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "edge_http" {
+  security_group_id = aws_security_group.edge.id
+  description       = "HTTP to the site"
+  cidr_ipv4         = coalesce(var.http_cidr, var.admin_cidr)
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_all" {
+  security_group_id = aws_security_group.edge.id
+  description       = "Outbound: packages and the API VM"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
+
+resource "aws_instance" "edge" {
+  ami           = data.aws_ami.oracle_linux_9.id
+  instance_type = var.edge_instance_type
+  key_name      = aws_key_pair.admin.key_name
+  # Same subnet, so same AZ as the API VM: traffic between AZs is billed
+  subnet_id                   = aws_instance.app.subnet_id
+  vpc_security_group_ids      = [aws_security_group.edge.id]
+  associate_public_ip_address = true
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  root_block_device {
+    volume_type           = "gp3"
+    volume_size           = var.root_volume_gb
+    encrypted             = true
+    delete_on_termination = true
+  }
+
+  tags = {
+    Name = "streetcode-edge"
+    Card = "HC-31"
+  }
 }

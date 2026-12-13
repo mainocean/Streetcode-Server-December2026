@@ -17,3 +17,8 @@ output "ssh" {
   description = "Port 22 is closed: log in through the SSM ProxyCommand"
   value       = "ssh streetcode-dev"
 }
+
+output "edge_instance_id" {
+  description = "HostName of the streetcode-edge entry in ~/.ssh/config (SSH goes through SSM)"
+  value       = aws_instance.edge.id
+}

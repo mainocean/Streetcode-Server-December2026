@@ -33,12 +33,12 @@ How code reaches staging:
 
 | | Local | Staging today | Staging planned |
 |---|---|---|---|
-| Where | your machine | AWS EC2, Oracle Linux 9, `eu-north-1` | the same EC2 |
+| Where | your machine | AWS EC2 ×2, Oracle Linux 9, `eu-north-1`: edge + API | the same EC2 |
 | Runtime | Docker Compose | Docker Compose | K3s |
 | Provisioning | — | Terraform + Ansible (`deploy/`) | Terraform + Ansible + Helm |
-| Address | `http://localhost:5000` | `http://<public_ip>`, admin IP only | `https://<elastic_ip>.sslip.io` |
+| Address | `http://localhost:5000` | `http://<elastic_ip>` (client, `/api`, `/swagger`), admin IP only | `https://<elastic_ip>.sslip.io` |
 | Access | local only | security group: port 80 from one IP | GitHub login (oauth2-proxy) |
-| Card | HC-04 | HC-17 | HC-23 |
+| Card | HC-04 | HC-17, HC-23, HC-31 | HC-23 |
 
 ---
 
@@ -160,10 +160,19 @@ This needs the .NET 6 SDK and a trusted development certificate
 An Oracle Linux 9 VM on AWS, created by Terraform and configured by Ansible.
 The code lives in `deploy/` (PR #5).
 
-- **Terraform** (`deploy/terraform`): EC2 `m7i-flex.large` (8 GB), encrypted
-  40 GB `gp3` disk, IMDSv2 required, security group with port 80 open to the
-  admin IP only. There is no inbound SSH: admin access goes through AWS SSM
-  Session Manager.
+- **Terraform** (`deploy/terraform`): two VMs in the same subnet, both with
+  an encrypted 40 GB `gp3` disk and IMDSv2 required. There is no inbound SSH:
+  admin access goes through AWS SSM Session Manager.
+  - **edge** (`t3.small`, HC-31): the only public entry point. Holds the
+    Elastic IP (HC-23); port 80 is open to the admin IP only.
+  - **API** (`m7i-flex.large`, 8 GB): the API, MS SQL and Jenkins. Port 80
+    accepts the edge VM's security group only, not addresses.
+
+  ```text
+  browser ──:80──> edge: nginx ── /          client (static files)
+                               ├─ /api/      ──:80──> API VM ──> MS SQL
+                               └─ /swagger/  ──:80──> API VM
+  ```
 - **Ansible `provision`**: package updates, Docker CE + Compose, hardened
   `daemon.json`, SELinux enforcing, firewalld with only `ssh` and `http`,
   fail2ban, SSH without root or passwords, a `deploy` user.
@@ -173,6 +182,17 @@ The code lives in `deploy/` (PR #5).
 - **Ansible `jenkins`** (HC-15): Jenkins controller in Docker on `127.0.0.1:8081`,
   configured by JCasC, and a build agent on the host (`jenkins-agent` user,
   Trivy). See [5. Jenkins](#5-jenkins).
+- **Ansible `client`** (HC-31): builds the React client from
+  `Streetcode-Client-December2026` on the API VM in `node:20-alpine` (the edge
+  VM has 2 GB and no Docker) and brings `dist/` to the control machine.
+- **Ansible `edge`** (HC-31): host nginx on the edge VM, no Docker. Serves the
+  client, proxies `/api/` and `/swagger/` to the API VM. `/dash` (Hangfire,
+  HC-24) is not proxied. SELinux allows nginx to relay to HTTP ports only
+  (`httpd_can_network_relay`).
+- **Workaround for HC-25**: the client hard-codes the old team's Azure API in
+  `src/app/api/agent.api.ts`. Until the developers make it configurable, nginx
+  rewrites that address to `/api` in the JS it serves (`sub_filter`), so the
+  client talks to our API.
 
 #### Requirements
 
@@ -203,7 +223,7 @@ terraform init
 terraform apply
 ```
 
-Note the outputs: `instance_id` and `public_ip`.
+Note the outputs: `instance_id`, `edge_instance_id` and `public_ip`.
 
 #### 2. Reach the VM through SSM
 
@@ -218,10 +238,17 @@ Host streetcode-dev
   ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --profile streetcode --region eu-north-1
 ```
 
-Connect once by hand to accept the host key (`host_key_checking` is on):
+Add a second entry, `Host streetcode-edge`, the same but with `HostName` set
+to `edge_instance_id`.
+
+Connect once by hand to each VM to accept its host key (`host_key_checking` is on):
 
 ```bash
 ssh streetcode-dev
+```
+
+```bash
+ssh streetcode-edge
 ```
 
 #### 3. Provision and deploy
@@ -251,7 +278,7 @@ idempotent, so a repeated run only confirms the state.
 curl -s -o /dev/null -w '%{http_code}\n' http://<public_ip>/swagger/index.html
 ```
 
-The answer must be `200`. On the VM the stack lives in `/opt/streetcode` and
+The answer must be `200`. The client opens at `http://<public_ip>/`. On the VM the stack lives in `/opt/streetcode` and
 belongs to the `deploy` user, not to `opc`:
 
 ```bash

@@ -8,3 +8,5 @@ terraform/crash.log
 # Ansible: the host IP changes per launch; generated secrets never leave this machine
 ansible/inventory.ini
 ansible/.secrets/
+# HC-31: client build handed from the API VM to the edge VM
+ansible/.build/

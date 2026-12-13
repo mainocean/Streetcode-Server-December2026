@@ -25,51 +25,55 @@
     policy: targeted
     state: enforcing
 
-- name: Add the Docker CE repository
-  ansible.builtin.yum_repository:
-    name: docker-ce-stable
-    description: Docker CE Stable
-    baseurl: https://download.docker.com/linux/rhel/$releasever/$basearch/stable
-    gpgcheck: true
-    gpgkey: https://download.docker.com/linux/rhel/gpg
+# The edge VM runs host nginx only: no Docker, less to patch and less RAM
+- name: Install and configure Docker
+  when: provision_docker
+  block:
+    - name: Add the Docker CE repository
+      ansible.builtin.yum_repository:
+        name: docker-ce-stable
+        description: Docker CE Stable
+        baseurl: https://download.docker.com/linux/rhel/$releasever/$basearch/stable
+        gpgcheck: true
+        gpgkey: https://download.docker.com/linux/rhel/gpg
 
-- name: Install Docker Engine and the Compose plugin
-  ansible.builtin.dnf:
-    name:
-      - docker-ce
-      - docker-ce-cli
-      - containerd.io
-      - docker-buildx-plugin
-      - docker-compose-plugin
-    state: present
+    - name: Install Docker Engine and the Compose plugin
+      ansible.builtin.dnf:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
 
-- name: Configure the Docker daemon
-  ansible.builtin.copy:
-    dest: /etc/docker/daemon.json
-    mode: "0644"
-    content: "{{ provision_docker_daemon | to_nice_json }}\n"
-  vars:
-    provision_docker_daemon:
-      log-driver: local
-      log-opts:
-        max-size: 10m
-        max-file: "3"
-      live-restore: true
-      no-new-privileges: true
-      selinux-enabled: true
-  notify: Restart docker
+    - name: Configure the Docker daemon
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: "{{ provision_docker_daemon | to_nice_json }}\n"
+      vars:
+        provision_docker_daemon:
+          log-driver: local
+          log-opts:
+            max-size: 10m
+            max-file: "3"
+          live-restore: true
+          no-new-privileges: true
+          selinux-enabled: true
+      notify: Restart docker
 
-- name: Start Docker on boot
-  ansible.builtin.systemd_service:
-    name: docker
-    enabled: true
-    state: started
+    - name: Start Docker on boot
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
 
 - name: Create the deploy user
   ansible.builtin.user:
     name: "{{ provision_deploy_user }}"
-    groups: docker
-    append: true
+    groups: "{{ 'docker' if provision_docker else omit }}"
+    append: "{{ provision_docker }}"
     shell: /bin/bash
     create_home: true
 

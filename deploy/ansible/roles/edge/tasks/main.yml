@@ -1,0 +1,101 @@
+# The nginx upstream is the API VM's private address. Gather its network
+# facts here too, so `ansible-playbook site.yml --limit site` works on its own.
+- name: Gather the API VM's network facts
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ groups['streetcode'][0] }}"
+  delegate_facts: true
+  when: hostvars[groups['streetcode'][0]].ansible_facts.default_ipv4 is not defined
+
+- name: Install nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+# Lets nginx connect to HTTP ports (the API VM on 80) and nothing else;
+# httpd_can_network_connect would allow every port.
+- name: Allow nginx to proxy to HTTP ports under SELinux
+  ansible.posix.seboolean:
+    name: httpd_can_network_relay
+    state: true
+    persistent: true
+
+# The Oracle Linux nginx package serves /usr/share/nginx/html and does not
+# create /var/www; its SELinux label (httpd_sys_content_t) applies here anyway
+- name: Create /var/www
+  ansible.builtin.file:
+    path: /var/www
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the client build
+  ansible.builtin.copy:
+    src: "{{ edge_artifact }}"
+    dest: /var/www/client-dist.tar.gz
+    owner: root
+    group: root
+    mode: "0644"
+  register: edge_build
+
+# Start from an empty directory: old hashed bundles would pile up otherwise
+- name: Clear the previous client files
+  when: edge_build is changed
+  ansible.builtin.file:
+    path: "{{ edge_root }}"
+    state: absent
+
+- name: Create the web root
+  ansible.builtin.file:
+    path: "{{ edge_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unpack the client
+  when: edge_build is changed
+  ansible.builtin.unarchive:
+    src: /var/www/client-dist.tar.gz
+    dest: "{{ edge_root }}"
+    remote_src: true
+    owner: root
+    group: root
+
+- name: Restore SELinux labels on the web root
+  when: edge_build is changed
+  ansible.builtin.command:
+    cmd: restorecon -R {{ edge_root }}
+  changed_when: true
+
+- name: Configure nginx
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nginx -t -c %s
+  notify: Reload nginx
+
+- name: Start nginx on boot
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Apply a pending nginx reload before the checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the client and the proxied API answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1{{ item }}"
+    status_code: 200
+  loop:
+    - /
+    - /swagger/index.html
+  register: edge_health
+  until: edge_health.status == 200
+  retries: 12
+  delay: 5

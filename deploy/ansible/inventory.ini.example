@@ -10,9 +10,19 @@
 #     IdentitiesOnly yes
 #     ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --profile streetcode --region eu-north-1
 #
-# Then accept the host key once with a plain `ssh streetcode-dev`.
+# HC-31: add the same entry for the edge VM as `Host streetcode-edge`, with
+# HostName set to `terraform output edge_instance_id`.
+#
+# Then accept each host key once with a plain `ssh streetcode-dev` and
+# `ssh streetcode-edge`.
 [streetcode]
 dev ansible_host=streetcode-dev
 
 [streetcode:vars]
+ansible_user=opc
+
+[edge]
+site ansible_host=streetcode-edge
+
+[edge:vars]
 ansible_user=opc

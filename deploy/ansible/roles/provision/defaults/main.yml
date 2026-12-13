@@ -1,4 +1,6 @@
 provision_deploy_user: deploy
+# false on the edge VM: it serves static files with host nginx
+provision_docker: true
 provision_deploy_pubkey_path: ~/.ssh/streetcode_aws.pub
 provision_firewalld_services:
   - ssh

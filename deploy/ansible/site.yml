@@ -8,3 +8,19 @@
     # Run only Jenkins with: ansible-playbook site.yml --tags jenkins
     - role: jenkins
       tags: [jenkins]
+    # HC-31: build the React client here, the edge VM serves it
+    - role: client
+      tags: [client]
+
+# HC-31: the public entry point. Host nginx serves the client and proxies
+# /api and /swagger to the API VM above, so run both plays together:
+# the edge role reads the API VM's private address from its facts.
+- name: Front the site with nginx on the edge VM
+  hosts: edge
+  become: true
+  roles:
+    - role: provision
+      vars:
+        provision_docker: false
+    - role: edge
+      tags: [client]

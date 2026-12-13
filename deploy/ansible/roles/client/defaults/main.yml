@@ -1,0 +1,10 @@
+client_user: deploy
+client_dir: /opt/streetcode-client
+client_repo: https://github.com/mainocean/Streetcode-Client-December2026.git
+client_version: main
+# The client repo pins no Node version; 20 is the LTS that webpack 5 and
+# TypeScript 4.9 build with. Bump deliberately, not through "latest".
+# Debian, not alpine: a transitive dependency is fetched with git.
+client_node_image: docker.io/library/node:20-bookworm
+# Where the built files land on the control machine (git-ignored), for the edge role
+client_artifact: "{{ playbook_dir }}/.build/client-dist.tar.gz"
