@@ -27,9 +27,9 @@
     path: /var/www
     state: directory
     owner: root
-    group: root
-    # Traverse only: nginx reaches the web root, nobody lists /var/www
-    mode: "0711"
+    group: nginx
+    # nginx reaches the web root through its group; other users get nothing
+    mode: "0750"
 
 - name: Copy the client build
   ansible.builtin.copy:
