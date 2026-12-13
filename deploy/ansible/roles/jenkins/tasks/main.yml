@@ -160,3 +160,19 @@
   until: jenkins_health.status == 200
   retries: 36
   delay: 5
+
+# /login answers 200 even when JCasC never ran (no plugins, no security, no
+# job). Ask for the seeded job as the JCasC admin: 200 here proves the
+# plugins loaded, the security realm is ours and Job DSL created the job.
+- name: Check that JCasC configured Jenkins and seeded the job
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ jenkins_http_port }}/job/{{ jenkins_job_name }}/api/json"
+    url_username: admin
+    url_password: "{{ jenkins_admin_password }}"
+    force_basic_auth: true
+    status_code: 200
+  register: jenkins_job_check
+  until: jenkins_job_check.status == 200
+  retries: 12
+  delay: 5
+  no_log: true

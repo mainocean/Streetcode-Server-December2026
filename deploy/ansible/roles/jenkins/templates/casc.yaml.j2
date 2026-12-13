@@ -64,7 +64,7 @@ unclassified:
 
 jobs:
   - script: |
-      pipelineJob('streetcode-server') {
+      pipelineJob('{{ jenkins_job_name }}') {
         description('Streetcode API: build, test, image, Trivy. Jenkinsfile in the repository root (HC-15).')
         properties {
           pipelineTriggers {
