@@ -1,6 +1,6 @@
 output "public_ip" {
-  description = "Put this into ansible/inventory.ini"
-  value       = aws_instance.app.public_ip
+  description = "Elastic IP of the site: stays the same across stop/start (HC-23)"
+  value       = aws_eip.site.public_ip
 }
 
 output "ami" {

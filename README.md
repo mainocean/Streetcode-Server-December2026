@@ -294,8 +294,9 @@ ssh -N -L 8081:127.0.0.1:8081 streetcode-dev
 - **Stop the VM when it is not needed** — the account runs on the AWS Free
   plan credits:
   `aws ec2 stop-instances --instance-ids <instance_id>`.
-- **The public IP changes after every stop/start.** Get the new one with
-  `terraform output public_ip`.
+- **The public IP stays the same across stop/start**: it is an Elastic IP
+  (HC-23), `terraform output public_ip`. It is billed while the VM is stopped
+  too, about $3.65 a month.
 - **Run `terraform plan` only while the VM is running.** A stopped instance
   reports no public IP, and Terraform then proposes to replace the VM.
 - **Redeploy** the latest `develop` by running `ansible-playbook site.yml` again.
@@ -311,7 +312,7 @@ ssh -N -L 8081:127.0.0.1:8081 streetcode-dev
 Agreed direction for a staging that developers can use every day, within the
 AWS Free plan ($200 of credits, about $126 for two months):
 
-- **Elastic IP** + `https://<ip>.sslip.io`: a stable address without buying a domain.
+- **Elastic IP** (done) + `https://<ip>.sslip.io`: a stable address without buying a domain.
 - **K3s** on the same EC2, installed by an Ansible `k3s` role; Traefik ingress
   with **Let's Encrypt** certificates.
 - **oauth2-proxy** in front of the app: only members of the

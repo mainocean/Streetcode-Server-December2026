@@ -225,7 +225,7 @@ Run in one terminal: the variables from step 1–3 are used later.
 | 3 | `Q='Reservations[0].Instances[0].PublicIpAddress'` | Query for the public IP |
 | 4 | `aws ec2 start-instances --instance-ids $ID` | Starts the VM (Free plan credits are spent from now on) |
 | 5 | `aws ec2 wait instance-running --instance-ids $ID` | Waits for `running` |
-| 6 | `IP=$(aws ec2 describe-instances --instance-ids $ID --query $Q)` | New public IP: it changes on every start |
+| 6 | `IP=$(aws ec2 describe-instances --instance-ids $ID --query $Q)` | Public IP: the Elastic IP, the same on every start (HC-23) |
 | 7 | `curl -s https://checkip.amazonaws.com` | Your IP; run it on your machine, not on the VM |
 | 8 | `grep admin_cidr deploy/terraform/terraform.tfvars` | IP that port 80 is open to |
 | 9 | `sed -i 's#<old_ip>#<your_ip>#' terraform.tfvars` | Only if 7 and 8 differ; run in `deploy/terraform` |

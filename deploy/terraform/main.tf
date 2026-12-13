@@ -81,3 +81,22 @@ resource "aws_instance" "app" {
     Name = "streetcode-dev"
   }
 }
+
+# HC-23: a stable public address. Without it the IP changes on every
+# stop/start, and the admin has to look it up again. The Free plan bills an
+# Elastic IP the same $0.005/h as an auto-assigned one, but also while the VM
+# is stopped (about $3.65 a month in total). Later the address moves to the
+# edge VM that fronts the site, so it is named after the site, not the VM.
+resource "aws_eip" "site" {
+  domain = "vpc"
+
+  tags = {
+    Name = "streetcode-site"
+    Card = "HC-23"
+  }
+}
+
+resource "aws_eip_association" "site" {
+  allocation_id = aws_eip.site.id
+  instance_id   = aws_instance.app.id
+}
