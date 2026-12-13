@@ -74,6 +74,12 @@ Set `BLOB_STORE_KEY` in `.env` too: the AES key for stored files, exactly
 openssl rand -hex 16
 ```
 
+Optional integrations stay off while their variables are empty:
+`MONOBANK_TOKEN` (donations), `INSTAGRAM_TOKEN` (Instagram feed) and
+`SMTP_PASSWORD` (feedback emails). On staging, put a value into
+`deploy/ansible/.secrets/<name>` (`monobank_token`, `instagram_token`,
+`smtp_password`) before running the playbook.
+
 Then build and start the stack:
 
 ```bash
