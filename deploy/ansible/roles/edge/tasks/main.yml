@@ -47,13 +47,14 @@
     path: "{{ edge_root }}"
     state: absent
 
+# Readable by nginx through its group, by nobody else
 - name: Create the web root
   ansible.builtin.file:
     path: "{{ edge_root }}"
     state: directory
     owner: root
-    group: root
-    mode: "0755"
+    group: nginx
+    mode: "0750"
 
 - name: Unpack the client
   when: edge_build is changed
@@ -62,7 +63,7 @@
     dest: "{{ edge_root }}"
     remote_src: true
     owner: root
-    group: root
+    group: nginx
 
 - name: Restore SELinux labels on the web root
   when: edge_build is changed
