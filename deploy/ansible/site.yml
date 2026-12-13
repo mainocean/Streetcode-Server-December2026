@@ -4,3 +4,7 @@
   roles:
     - provision
     - deploy
+    # HC-15: Jenkins controller in Docker + build agent on the host.
+    # Run only Jenkins with: ansible-playbook site.yml --tags jenkins
+    - role: jenkins
+      tags: [jenkins]

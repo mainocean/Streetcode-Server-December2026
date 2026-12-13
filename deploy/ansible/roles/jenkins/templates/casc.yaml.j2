@@ -1,0 +1,92 @@
+# Managed by Ansible (roles/jenkins, HC-15). Jenkins Configuration as Code:
+# applied on every controller start, so changes made in the UI do not survive.
+# ${admin_password} and ${agent_ssh_key} come from files in /run/secrets.
+jenkins:
+  systemMessage: "Streetcode staging Jenkins (HC-15). Configured by Ansible + JCasC: UI changes are overwritten on restart."
+  # The controller never builds; builds run on the host agent below
+  numExecutors: 0
+  mode: EXCLUSIVE
+  disableRememberMe: true
+  markupFormatter: plainText
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${admin_password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  # CSRF protection (crumb issuer) is on by default in current Jenkins
+  remotingSecurity:
+    enabled: true
+  nodes:
+    - permanent:
+        name: staging-host
+        labelString: docker linux
+        mode: EXCLUSIVE
+        numExecutors: {{ jenkins_agent_executors }}
+        remoteFS: "{{ jenkins_agent_dir }}"
+        retentionStrategy: always
+        launcher:
+          ssh:
+            host: host.docker.internal
+            port: 22
+            credentialsId: agent-ssh
+            launchTimeoutSeconds: 60
+            maxNumRetries: 5
+            retryWaitTime: 15
+            sshHostKeyVerificationStrategy:
+              manuallyProvidedKeyVerificationStrategy:
+                key: "{{ jenkins_agent_host_key }}"
+
+security:
+  globalJobDslSecurityConfiguration:
+    # The only Job DSL script is the one below, managed in git
+    useScriptSecurity: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: agent-ssh
+              username: {{ jenkins_agent_user }}
+              description: Controller to host build agent (HC-15)
+              privateKeySource:
+                directEntry:
+                  privateKey: "${agent_ssh_key}"
+
+unclassified:
+  location:
+    url: "http://localhost:{{ jenkins_http_port }}/"
+
+jobs:
+  - script: |
+      pipelineJob('streetcode-server') {
+        description('Streetcode API: build, test, image, Trivy. Jenkinsfile in the repository root (HC-15).')
+        properties {
+          pipelineTriggers {
+            triggers {
+              pollSCM {
+                scmpoll_spec('{{ jenkins_poll_schedule }}')
+              }
+            }
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('{{ jenkins_repo_url }}')
+                }
+                branch('*/{{ jenkins_repo_branch }}')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
