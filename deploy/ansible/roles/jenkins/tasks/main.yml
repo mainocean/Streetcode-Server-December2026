@@ -36,7 +36,7 @@
     url: "https://github.com/aquasecurity/trivy/releases/download/v{{ jenkins_trivy_version }}/trivy_{{ jenkins_trivy_version }}_Linux-64bit.tar.gz"
     dest: "/tmp/trivy_{{ jenkins_trivy_version }}.tar.gz"
     checksum: "sha256:{{ jenkins_trivy_sha256 }}"
-    mode: "0644"
+    mode: "0600"
 
 - name: Install Trivy
   ansible.builtin.unarchive:
@@ -44,9 +44,10 @@
     dest: /usr/local/bin
     remote_src: true
     include: [trivy]
+    # Only root and the build agent run the scanner
     owner: root
-    group: root
-    mode: "0755"
+    group: "{{ jenkins_agent_user }}"
+    mode: "0750"
 
 # --- Controller: keys and secrets -------------------------------------------
 
@@ -58,7 +59,7 @@
     group: "{{ item.owner }}"
     mode: "{{ item.mode }}"
   loop:
-    - { path: "{{ jenkins_dir }}", owner: root, mode: "0755" }
+    - { path: "{{ jenkins_dir }}", owner: root, mode: "0750" }
     # uid 1000 is the jenkins user inside the official image
     - { path: "{{ jenkins_dir }}/secrets", owner: "1000", mode: "0700" }
 
@@ -119,7 +120,7 @@
     dest: "{{ jenkins_dir }}/{{ item }}"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0640"
   loop:
     - Dockerfile
     - plugins.txt
@@ -130,7 +131,7 @@
     dest: "{{ jenkins_dir }}/docker-compose.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0640"
 
 - name: Write the JCasC configuration
   ansible.builtin.template:

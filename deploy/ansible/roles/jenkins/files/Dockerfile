@@ -2,5 +2,9 @@
 ARG JENKINS_IMAGE=jenkins/jenkins:lts-jdk21
 FROM ${JENKINS_IMAGE}
 
-COPY --chown=jenkins:jenkins plugins.txt /usr/share/jenkins/ref/plugins.txt
+# Owned by root: the jenkins user only reads the list
+COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+
+# The base image already runs as jenkins (uid 1000); state it explicitly
+USER 1000
