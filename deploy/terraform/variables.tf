@@ -49,3 +49,9 @@ variable "ami_name_tag" {
   type        = string
   default     = "ol9u8-x86_64-aws-b294"
 }
+
+variable "edge_instance_type" {
+  description = "Edge VM: host nginx only, 2 GB is plenty. The client is built on the API VM"
+  type        = string
+  default     = "t3.small"
+}

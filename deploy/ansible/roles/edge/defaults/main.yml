@@ -1,0 +1,12 @@
+edge_root: /var/www/streetcode
+edge_artifact: "{{ playbook_dir }}/.build/client-dist.tar.gz"
+# The API VM, by private address: the first host of the "streetcode" group.
+# Its facts are gathered by the first play of site.yml.
+edge_api_upstream: "http://{{ hostvars[groups['streetcode'][0]].ansible_facts.default_ipv4.address }}:80"
+# HC-25 workaround. The client hard-codes the old team's Azure API in
+# src/app/api/agent.api.ts, and client code is the developers' to change.
+# nginx rewrites that address to the same-origin /api in the JS it serves.
+# Drop this once HC-25 makes the API address configurable.
+edge_hardcoded_api_url: https://app-streetcode-webapi-eu-prop-001-gsbqfwc2fdh6hhaw.polandcentral-01.azurewebsites.net/api
+# Images and audio are uploaded through /api as base64 JSON
+edge_max_body_size: 50m
