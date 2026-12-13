@@ -29,6 +29,7 @@ jenkins_trivy_version: "0.76.2"
 jenkins_trivy_sha256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
 
 # Pipeline job created by JCasC + Job DSL
+jenkins_job_name: streetcode-server
 jenkins_repo_url: https://github.com/mainocean/Streetcode-Server-December2026.git
 jenkins_repo_branch: develop
 # SCM polling: no inbound webhook, so the UI never faces the internet
