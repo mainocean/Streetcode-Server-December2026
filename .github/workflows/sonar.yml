@@ -1,0 +1,89 @@
+# HC-27: SonarCloud analysis for the fork, on its own SonarCloud organization.
+#
+# Based on sonar.yml from the course repo (project-studying-dotnet, PR #4),
+# adapted for the fork:
+# * organization and project keys point to the fork's own SonarCloud org;
+# * triggers on develop/main instead of dev;
+# * actions/* pinned by SHA, tool versions pinned, read-only token,
+#   no persisted git credentials (same rules as the rest of the fork's CI).
+#
+# Requires the SONAR_TOKEN repository secret, and Automatic Analysis turned
+# off in the SonarCloud project (CI-based and automatic analysis conflict).
+name: sonar
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SONAR_ORGANIZATION: "mainocean"
+  SONAR_PROJECT_KEY: "mainocean_Streetcode-Server-December2026"
+  SONARSCANNER_VERSION: "12.1.0"
+  DOTNET_COVERAGE_VERSION: "18.12.0"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  analyze:
+    name: sonar / analyze
+    # PRs from other forks get no secrets, so analysis would only fail there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check that SONAR_TOKEN is set
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::SONAR_TOKEN secret is missing (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history: Sonar needs it for new-code detection and blame
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # 6.0 builds the project; 8.0 runs the scanner.
+          dotnet-version: |
+            6.0.x
+            8.0.x
+
+      - name: Install SonarScanner and coverage tool
+        run: |
+          dotnet tool install --global dotnet-sonarscanner --version "$SONARSCANNER_VERSION"
+          dotnet tool install --global dotnet-coverage --version "$DOTNET_COVERAGE_VERSION"
+
+      - name: Build, test, and analyze
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          dotnet sonarscanner begin \
+            /k:"$SONAR_PROJECT_KEY" \
+            /o:"$SONAR_ORGANIZATION" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.cs.vscoveragexml.reportsPaths=coverage.xml
+
+          dotnet build "Streetcode/Streetcode.sln" --no-incremental
+
+          dotnet-coverage collect 'dotnet test "Streetcode/Streetcode.sln" --no-build' \
+            -f xml -o coverage.xml
+
+          dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
