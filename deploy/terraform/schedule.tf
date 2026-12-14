@@ -36,7 +36,9 @@ data "aws_iam_policy_document" "scheduler_assume" {
       identifiers = ["scheduler.amazonaws.com"]
     }
 
-    # Only schedules of this account and of this group may use the role
+    # Only schedules of this account and of this group may use the role.
+    # Scheduler sets aws:SourceArn to the schedule group ARN, not to the
+    # schedule ARN: a schedule/<group>/* pattern never matches.
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
@@ -44,9 +46,9 @@ data "aws_iam_policy_document" "scheduler_assume" {
     }
 
     condition {
-      test     = "ArnLike"
+      test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = ["arn:${data.aws_partition.current.partition}:scheduler:${var.region}:${data.aws_caller_identity.current.account_id}:schedule/${aws_scheduler_schedule_group.env.name}/*"]
+      values   = [aws_scheduler_schedule_group.env.arn]
     }
   }
 }
