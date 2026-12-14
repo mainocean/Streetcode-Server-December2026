@@ -22,3 +22,8 @@ output "edge_instance_id" {
   description = "HostName of the streetcode-edge entry in ~/.ssh/config (SSH goes through SSM)"
   value       = aws_instance.edge.id
 }
+
+output "schedule" {
+  description = "HC-26: when the staging VMs start and stop"
+  value       = "start ${var.schedule_start_cron}, stop ${var.schedule_stop_cron}, ${var.schedule_timezone}${var.schedule_enabled ? "" : " (paused)"}"
+}
