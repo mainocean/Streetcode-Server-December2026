@@ -1,0 +1,64 @@
+# HC-35: the Streetcode staging stack on Elastic Beanstalk (Docker, AL2023).
+# deploy/eb/package.sh replaces the __*_IMAGE__ placeholders with the
+# images Jenkins pushed to ECR, so every bundle pins exact image tags.
+#
+# No ${VAR} interpolation here on purpose: EB escapes "$" in the .env it
+# generates. The predeploy hook splits that .env into api.env and
+# oauth2-proxy.env, so each container gets only its own secrets.
+name: streetcode
+
+services:
+  web:
+    image: __WEB_IMAGE__
+    depends_on: [api, oauth2-proxy]
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      # Certificate copied by the prebuild hook (owned by the nginx uid)
+      - /opt/streetcode/tls:/etc/nginx/tls:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  oauth2-proxy:
+    # Same version as the edge VM had (#36)
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    env_file: [oauth2-proxy.env]
+    environment:
+      OAUTH2_PROXY_PROVIDER: github
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_COOKIE_NAME: _streetcode_staging
+      # HTTPS now terminates in nginx, so the cookie can be Secure
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 24h
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
+      OAUTH2_PROXY_COOKIE_CSRF_EXPIRE: 15m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  api:
+    image: __API_IMAGE__
+    env_file: [api.env]
+    volumes:
+      # Uploaded images and audio survive the daily instance replacement
+      - /mnt/efs/blobs:/app/data/blobs
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
