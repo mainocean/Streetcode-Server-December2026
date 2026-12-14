@@ -59,10 +59,15 @@ resource "aws_vpc_security_group_egress_rule" "all" {
 }
 
 resource "aws_instance" "app" {
-  ami                         = data.aws_ami.oracle_linux_9.id
-  instance_type               = var.instance_type
-  key_name                    = aws_key_pair.admin.key_name
-  vpc_security_group_ids      = [aws_security_group.app.id]
+  ami                    = data.aws_ami.oracle_linux_9.id
+  instance_type          = var.instance_type
+  key_name               = aws_key_pair.admin.key_name
+  vpc_security_group_ids = [aws_security_group.app.id]
+  # Sonar "public network access": accepted for staging. The address serves
+  # outbound traffic only (packages, container images, git): the default VPC
+  # has no NAT. Inbound stays closed by aws_security_group.app (port 80 from
+  # the edge VM only, no SSH). The ALB stage moves this VM to a private
+  # subnet (#36).
   associate_public_ip_address = true
 
   # IMDSv2 only; hop limit 1 keeps containers away from instance credentials
