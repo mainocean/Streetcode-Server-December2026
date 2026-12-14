@@ -1,0 +1,100 @@
+# Team sign-in (#36): oauth2-proxy on loopback, asked by nginx auth_request.
+- name: Check the sign-in settings
+  ansible.builtin.assert:
+    that:
+      - edge_public_url | length > 0
+      - edge_oauth_client_id | length > 0
+      - edge_oauth_client_secret | length > 0
+    fail_msg: >-
+      Set edge_public_url and edge_oauth_client_id in inventory.ini
+      ([edge:vars]) and put the OAuth App secret into .secrets/gh_oauth_secret
+    quiet: true
+
+- name: Create the oauth2-proxy system user
+  ansible.builtin.user:
+    name: oauth2-proxy
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Download oauth2-proxy (checksum pinned)
+  ansible.builtin.get_url:
+    url: "https://github.com/oauth2-proxy/oauth2-proxy/releases/download/v{{ edge_oauth_version }}/oauth2-proxy-v{{ edge_oauth_version }}.linux-amd64.tar.gz"
+    dest: "/root/oauth2-proxy-v{{ edge_oauth_version }}.tar.gz"
+    checksum: "sha256:{{ edge_oauth_sha256 }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Unpack oauth2-proxy
+  ansible.builtin.unarchive:
+    src: "/root/oauth2-proxy-v{{ edge_oauth_version }}.tar.gz"
+    dest: /root
+    remote_src: true
+    creates: "/root/oauth2-proxy-v{{ edge_oauth_version }}.linux-amd64/oauth2-proxy"
+
+- name: Install the oauth2-proxy binary
+  ansible.builtin.copy:
+    src: "/root/oauth2-proxy-v{{ edge_oauth_version }}.linux-amd64/oauth2-proxy"
+    dest: /usr/local/bin/oauth2-proxy
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart oauth2-proxy
+
+- name: Create the oauth2-proxy config directory
+  ansible.builtin.file:
+    path: /etc/oauth2-proxy
+    state: directory
+    owner: root
+    group: oauth2-proxy
+    mode: "0750"
+
+# Holds the client and cookie secrets: readable by the service user only
+- name: Configure oauth2-proxy
+  ansible.builtin.template:
+    src: oauth2-proxy.cfg.j2
+    dest: /etc/oauth2-proxy/oauth2-proxy.cfg
+    owner: root
+    group: oauth2-proxy
+    mode: "0640"
+  no_log: true
+  notify: Restart oauth2-proxy
+
+- name: Install the oauth2-proxy service
+  ansible.builtin.template:
+    src: oauth2-proxy.service.j2
+    dest: /etc/systemd/system/oauth2-proxy.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart oauth2-proxy
+
+# nginx may only relay to HTTP-labelled ports (httpd_can_network_relay):
+# label the loopback port of oauth2-proxy instead of opening every port
+- name: Let nginx reach oauth2-proxy under SELinux
+  community.general.seport:
+    ports: "{{ edge_oauth_port }}"
+    proto: tcp
+    setype: http_port_t
+    state: present
+
+- name: Start oauth2-proxy on boot
+  ansible.builtin.systemd_service:
+    name: oauth2-proxy
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Apply a pending oauth2-proxy restart
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until oauth2-proxy answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ edge_oauth_port }}/ping"
+    status_code: 200
+  register: edge_oauth_ping
+  until: edge_oauth_ping.status == 200
+  retries: 10
+  delay: 3

@@ -10,3 +10,27 @@ edge_api_upstream: "http://{{ hostvars[groups['streetcode'][0]].ansible_facts.de
 edge_hardcoded_api_url: https://app-streetcode-webapi-eu-prop-001-gsbqfwc2fdh6hhaw.polandcentral-01.azurewebsites.net/api
 # Images and audio are uploaded through /api as base64 JSON
 edge_max_body_size: 50m
+
+# ---- Team sign-in (#36): oauth2-proxy in front of the whole site ----
+# Only members of the GitHub team get past nginx: client, /api and /swagger.
+edge_oauth_enabled: true
+edge_oauth_version: "7.15.6"
+# sha256 of oauth2-proxy-v<version>.linux-amd64.tar.gz, from the release's
+# -sha256sum.txt (cross-checked with the asset digest from the GitHub API).
+# "oauth" in the name trips the generic-api-key rule, hence gitleaks:allow.
+edge_oauth_sha256: 91b3e86d9c2de679a516e6696704e3fd1acf67e8b8f7be77b618f086f72fb1f0  # gitleaks:allow (public release checksum, not a secret)
+edge_oauth_port: 4180
+# Public address of the site, as registered in the GitHub OAuth App.
+# Set it in inventory.ini ([edge:vars] edge_public_url=http://<ip or name>).
+edge_public_url: ""
+# GitHub OAuth App: the ID is public, the secret lives in .secrets/ (git-ignored)
+edge_oauth_client_id: ""
+edge_oauth_client_secret: "{{ lookup('ansible.builtin.file', playbook_dir + '/.secrets/gh_oauth_secret') }}"
+# Signs the session cookie. Generated once on the control machine.
+edge_oauth_cookie_secret: "{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/oauth_cookie_secret', chars=['ascii_letters', 'digits'], length=32) }}"
+edge_oauth_cookie_expire: 24h
+edge_oauth_github_org: project-studying-dotnet
+edge_oauth_github_team: net-team-december2026
+# Fallback when the org restricts third-party OAuth Apps and the team check
+# cannot run: these logins get in anyway. Keep in sync with the team.
+edge_oauth_github_users: []

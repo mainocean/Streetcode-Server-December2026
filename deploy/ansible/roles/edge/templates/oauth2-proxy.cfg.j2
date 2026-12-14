@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+# Team sign-in for the staging site (#36). nginx asks /oauth2/auth on every
+# request; only members of the GitHub team get a session cookie.
+http_address = "127.0.0.1:{{ edge_oauth_port }}"
+reverse_proxy = true
+# Only nginx on this host may set X-Forwarded-* headers
+trusted_proxy_ips = ["127.0.0.1/32"]
+upstreams = ["static://202"]
+
+provider = "github"
+client_id = "{{ edge_oauth_client_id }}"
+client_secret = "{{ edge_oauth_client_secret }}"
+redirect_url = "{{ edge_public_url }}/oauth2/callback"
+github_org = "{{ edge_oauth_github_org }}"
+github_team = "{{ edge_oauth_github_team }}"
+{% if edge_oauth_github_users %}
+github_users = {{ edge_oauth_github_users | to_json }}
+{% endif %}
+email_domains = ["*"]
+skip_provider_button = true
+
+cookie_name = "_streetcode_staging"
+cookie_secret = "{{ edge_oauth_cookie_secret }}"
+cookie_expire = "{{ edge_oauth_cookie_expire }}"
+# The site has no TLS yet (plain HTTP on the Elastic IP): a Secure cookie
+# would never come back. Turn this on together with HTTPS (ALB stage).
+cookie_secure = false
+cookie_samesite = "lax"
+# One CSRF cookie per sign-in attempt. With a single shared one, any request
+# that starts a new sign-in while the user is on GitHub (/favicon.ico, a
+# second tab) overwrites it, and the callback fails with "CSRF token mismatch".
+cookie_csrf_per_request = true
+cookie_csrf_expire = "15m"
