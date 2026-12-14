@@ -139,6 +139,13 @@ resource "aws_instance" "edge" {
   # so the VM is never reachable on a throwaway one
   associate_public_ip_address = false
 
+  lifecycle {
+    # The AWS provider reads this flag back as true once the Elastic IP is
+    # attached, and every plan would replace the VM. AWS shows no
+    # auto-assigned address on it (checked: the only public IP is the EIP).
+    ignore_changes = [associate_public_ip_address]
+  }
+
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
