@@ -15,6 +15,15 @@
     group: root
     mode: "0644"
 
+- name: Let the VPC reach the proxy through firewalld
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="ipv4" source address="{{ eb_sql_proxy_allowed_cidr }}"
+      port port="{{ eb_sql_proxy_port }}" protocol="tcp" accept
+    permanent: true
+    immediate: true
+    state: "{{ 'enabled' if eb_sql_proxy_enabled else 'disabled' }}"
+
 - name: Start the proxy
   when: eb_sql_proxy_enabled
   ansible.builtin.command:
