@@ -173,7 +173,7 @@ resource "aws_vpc_security_group_ingress_rule" "eb_https" {
 #trivy:ignore:AWS-0104 HTTPS to AWS APIs, GitHub and registries has no fixed address list
 resource "aws_vpc_security_group_egress_rule" "eb_https" {
   security_group_id = aws_security_group.eb.id
-  description       = "HTTPS out: ECR, S3, SSM, EB, GitHub sign-in, Let's Encrypt, image and package registries"
+  description       = "HTTPS out: ECR, S3, SSM, EB, GitHub sign-in, ACME, image and package registries"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 443
@@ -191,7 +191,7 @@ resource "aws_vpc_security_group_egress_rule" "eb_mssql" {
 
 resource "aws_vpc_security_group_egress_rule" "eb_efs" {
   security_group_id            = aws_security_group.eb.id
-  description                  = "NFS to the stack's EFS"
+  description                  = "NFS to the stack EFS"
   referenced_security_group_id = aws_security_group.efs.id
   ip_protocol                  = "tcp"
   from_port                    = 2049
