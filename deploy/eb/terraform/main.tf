@@ -625,6 +625,10 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_GITHUB_TEAM"  = var.eb_oauth_github_team
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_GITHUB_USERS" = join(",", var.eb_oauth_github_users)
 
+      # ---- on/off by hand: eb_running = false scales the group to 0
+      "aws:autoscaling:asg|MinSize" = var.eb_running ? "1" : "0"
+      "aws:autoscaling:asg|MaxSize" = var.eb_running ? "1" : "0"
+
       # ---- HC-26 schedule, in UTC (EB has no time zone setting):
       # 00:00 UTC = 02:00 Kyiv, 07:00 UTC = 09:00 Kyiv in winter time.
       # From 29.03.2027 (summer time) these become 03:00 and 10:00 Kyiv.
@@ -636,6 +640,10 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:autoscaling:scheduledaction|MorningStart|MaxSize"         = "1"
       "aws:autoscaling:scheduledaction|MorningStart|DesiredCapacity" = "1"
       "aws:autoscaling:scheduledaction|MorningStart|Recurrence"      = var.eb_start_cron_utc
+      # The provider cannot remove named EB settings (they stay in EB), so
+      # the schedule is always declared and switched off with Suspend.
+      "aws:autoscaling:scheduledaction|NightStop|Suspend"    = var.eb_schedule_enabled ? "false" : "true"
+      "aws:autoscaling:scheduledaction|MorningStart|Suspend" = var.eb_schedule_enabled ? "false" : "true"
     }
     content {
       namespace = split("|", setting.key)[0]

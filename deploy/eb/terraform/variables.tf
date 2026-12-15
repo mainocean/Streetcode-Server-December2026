@@ -130,3 +130,15 @@ variable "eb_start_cron_utc" {
   type        = string
   default     = "0 7 * * *"
 }
+
+variable "eb_schedule_enabled" {
+  description = "Stop at eb_stop_cron_utc and start at eb_start_cron_utc every day. Off: the environment is switched by hand with eb_running"
+  type        = bool
+  default     = true
+}
+
+variable "eb_running" {
+  description = "One instance (true) or none (false). With the schedule on, the next scheduled action overrides it"
+  type        = bool
+  default     = true
+}
