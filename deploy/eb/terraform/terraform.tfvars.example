@@ -19,3 +19,6 @@ eb_oauth_client_id = "<GitHub OAuth App client ID>"
 # Test copy: no nightly schedule, switch it on and off by hand
 # eb_schedule_enabled = false
 # eb_running          = true
+
+# Jenkins on the live API VM deploys to this EB (changes the live VM)
+# jenkins_on_live_vm = true

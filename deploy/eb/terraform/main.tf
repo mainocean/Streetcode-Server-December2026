@@ -438,9 +438,7 @@ resource "aws_iam_role_policy_attachment" "eb_service" {
 
 # Jenkins runs on the API VM host and deploys from there with the VM's
 # instance role (IMDS hop limit 1: build containers cannot use it).
-# Not attached to the API VM by this module: that would change a live
-# instance. The test copy deploys with jenkins-deploy.sh from an admin
-# machine; the attachment belongs to the PR that retires the edge VM.
+# Put on the live VM only with jenkins_on_live_vm = true (see below).
 resource "aws_iam_role" "jenkins" {
   name               = "${var.name_prefix}-jenkins"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
@@ -554,6 +552,45 @@ resource "aws_iam_role_policy" "jenkins" {
 resource "aws_iam_instance_profile" "jenkins" {
   name = "${var.name_prefix}-jenkins"
   role = aws_iam_role.jenkins.name
+}
+
+# The VM reaches SSM through Default Host Management today. Once it has an
+# instance profile the agent may use that instead, so the profile must carry
+# the SSM rights too, or ssh over SSM and the Jenkins tunnel stop working.
+resource "aws_iam_role_policy_attachment" "jenkins_ssm" {
+  role       = aws_iam_role.jenkins.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# The provider has no resource that puts a profile on an instance it does
+# not manage, and the live VM belongs to deploy/terraform. The script is
+# idempotent and refuses to replace a profile someone else attached;
+# setting the variable back to false takes the profile off again.
+resource "terraform_data" "jenkins_on_live_vm" {
+  count = var.jenkins_on_live_vm ? 1 : 0
+
+  input = {
+    instance = data.aws_instance.app.id
+    profile  = aws_iam_instance_profile.jenkins.name
+    script   = "${path.module}/scripts/jenkins-profile.sh"
+    env = {
+      AWS_PROFILE = var.aws_profile
+      AWS_REGION  = var.region
+    }
+  }
+
+  provisioner "local-exec" {
+    command     = "${self.input.script} attach ${self.input.instance} ${self.input.profile}"
+    environment = self.input.env
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    command     = "${self.input.script} detach ${self.input.instance} ${self.input.profile}"
+    environment = self.input.env
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.jenkins_ssm, aws_iam_role_policy.jenkins]
 }
 
 # ------------------------------------------------------------ Beanstalk ---

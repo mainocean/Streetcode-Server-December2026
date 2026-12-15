@@ -142,3 +142,9 @@ variable "eb_running" {
   type        = bool
   default     = true
 }
+
+variable "jenkins_on_live_vm" {
+  description = "Put the Jenkins instance profile on the live API VM (app_instance_name) so the Jenkinsfile can deploy to EB. False takes it off again"
+  type        = bool
+  default     = false
+}
