@@ -26,3 +26,9 @@ data "aws_security_group" "app" {
 data "aws_subnet" "app" {
   id = data.aws_instance.app.subnet_id
 }
+
+# AWS managed key of SSM Parameter Store (exists once the first
+# SecureString is created: run the SSM step of deploy/eb/README.md first)
+data "aws_kms_alias" "ssm" {
+  name = "alias/aws/ssm"
+}

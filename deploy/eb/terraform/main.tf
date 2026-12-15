@@ -37,6 +37,7 @@ locals {
 # ---------------------------------------------------------------- images ---
 
 resource "aws_ecr_repository" "eb" {
+  #checkov:skip=CKV_AWS_136:AES256 at rest is enough for staging images; a CMK costs $1 a month per key
   for_each = toset(["${var.name_prefix}-api", "${var.name_prefix}-web"])
 
   name = each.key
@@ -73,6 +74,11 @@ resource "aws_ecr_lifecycle_policy" "eb" {
 # ------------------------------------------------------ application bundles ---
 
 resource "aws_s3_bucket" "eb_versions" {
+  #checkov:skip=CKV_AWS_18:bundles are rebuilt by every Jenkins run; access logs would cost more than the data
+  #checkov:skip=CKV2_AWS_62:no consumer for bucket events
+  #checkov:skip=CKV_AWS_144:single-region staging, bundles are reproducible
+  #checkov:skip=CKV_AWS_21:immutable, unique keys per build; versioning adds nothing
+  #checkov:skip=CKV_AWS_145:SSE-S3 is enough for deploy bundles without secrets
   bucket = "${var.name_prefix}-eb-versions-${data.aws_caller_identity.current.account_id}"
 }
 
@@ -91,6 +97,7 @@ resource "aws_s3_bucket_ownership_controls" "eb_versions" {
   }
 }
 
+#trivy:ignore:AWS-0132 SSE-S3 is enough for deploy bundles without secrets
 resource "aws_s3_bucket_server_side_encryption_configuration" "eb_versions" {
   bucket = aws_s3_bucket.eb_versions.id
   rule {
@@ -108,6 +115,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "eb_versions" {
     filter {}
     expiration {
       days = 30
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }
@@ -130,6 +140,7 @@ resource "aws_s3_bucket_policy" "eb_versions_tls" {
 # ------------------------------------------------------------------ network ---
 
 resource "aws_security_group" "eb" {
+  #checkov:skip=CKV2_AWS_5:attached through the EB setting aws:autoscaling:launchconfiguration SecurityGroups
   name        = "${var.name_prefix}-eb"
   description = "Streetcode EB instance: HTTPS for the team, HTTP for ACME and the redirect"
   vpc_id      = data.aws_vpc.default.id
@@ -139,6 +150,7 @@ resource "aws_security_group" "eb" {
 # and redirects everything else to HTTPS. The challenge comes from Let's
 # Encrypt's own addresses, so this port cannot be limited to the team.
 resource "aws_vpc_security_group_ingress_rule" "eb_http" {
+  #checkov:skip=CKV_AWS_260:Let's Encrypt HTTP-01 comes from any address; nginx only redirects to HTTPS
   security_group_id = aws_security_group.eb.id
   description       = "HTTP: ACME challenge and redirect to HTTPS"
   cidr_ipv4         = "0.0.0.0/0"
@@ -156,11 +168,34 @@ resource "aws_vpc_security_group_ingress_rule" "eb_https" {
   to_port           = 443
 }
 
-resource "aws_vpc_security_group_egress_rule" "eb_all" {
+# Outbound by purpose instead of "everything". DNS (VPC resolver), NTP and
+# IMDS are link-local or VPC services that security groups do not filter.
+#trivy:ignore:AWS-0104 HTTPS to AWS APIs, GitHub and registries has no fixed address list
+resource "aws_vpc_security_group_egress_rule" "eb_https" {
   security_group_id = aws_security_group.eb.id
-  description       = "Outbound: ECR, GitHub sign-in, Let's Encrypt, MS SQL, EFS"
+  description       = "HTTPS out: ECR, S3, SSM, EB, GitHub sign-in, Let's Encrypt, image and package registries"
   cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "eb_mssql" {
+  security_group_id            = aws_security_group.eb.id
+  description                  = "MS SQL on the API VM"
+  referenced_security_group_id = data.aws_security_group.app.id
+  ip_protocol                  = "tcp"
+  from_port                    = 1433
+  to_port                      = 1433
+}
+
+resource "aws_vpc_security_group_egress_rule" "eb_efs" {
+  security_group_id            = aws_security_group.eb.id
+  description                  = "NFS to the stack's EFS"
+  referenced_security_group_id = aws_security_group.efs.id
+  ip_protocol                  = "tcp"
+  from_port                    = 2049
+  to_port                      = 2049
 }
 
 # MS SQL stays on the API VM. Only the EB instance reaches it, by group.
@@ -182,6 +217,7 @@ resource "aws_vpc_security_group_ingress_rule" "app_mssql_from_eb" {
 # One Zone EFS in the API VM's AZ: the EB instance is pinned to that subnet,
 # so no cross-AZ traffic and half the price of regional EFS.
 resource "aws_efs_file_system" "eb" {
+  #checkov:skip=CKV_AWS_184:encrypted with the AWS managed key; a CMK costs $1 a month
   creation_token         = "${var.name_prefix}-eb"
   availability_zone_name = data.aws_subnet.app.availability_zone
   encrypted              = true
@@ -281,6 +317,7 @@ resource "aws_iam_role_policy_attachment" "eb_ec2_managed" {
 }
 
 data "aws_iam_policy_document" "eb_ec2" {
+  #checkov:skip=CKV_AWS_356:"*" only where AWS has no resource-level permissions (ECR auth token, DescribeAddresses, EB health read)
   statement {
     sid       = "EcrAuth"
     actions   = ["ecr:GetAuthorizationToken"]
@@ -336,7 +373,7 @@ data "aws_iam_policy_document" "eb_ec2" {
   statement {
     sid       = "DecryptWithTheSsmKey"
     actions   = ["kms:Decrypt"]
-    resources = ["*"]
+    resources = [data.aws_kms_alias.ssm.target_key_arn]
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
@@ -407,6 +444,7 @@ resource "aws_iam_role" "jenkins" {
 }
 
 data "aws_iam_policy_document" "jenkins" {
+  #checkov:skip=CKV_AWS_356:"*" only for ECR auth and read-only Describe*; ASG writes are limited by the environment tag
   statement {
     sid       = "EcrAuth"
     actions   = ["ecr:GetAuthorizationToken"]
@@ -534,6 +572,8 @@ resource "aws_elastic_beanstalk_application" "eb" {
 }
 
 resource "aws_elastic_beanstalk_environment" "staging" {
+  #checkov:skip=CKV_AWS_340:managed updates are on (dynamic setting, checkov cannot read it)
+  #checkov:skip=CKV_AWS_312:enhanced health is on (dynamic setting, checkov cannot read it)
   name                = local.eb_env_name
   application         = aws_elastic_beanstalk_application.eb.name
   solution_stack_name = data.aws_elastic_beanstalk_solution_stack.docker.name
