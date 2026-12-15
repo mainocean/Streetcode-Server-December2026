@@ -13,8 +13,9 @@ ARG CLIENT_REF=main
 WORKDIR /src
 RUN git clone --depth 1 --branch "${CLIENT_REF}" "${CLIENT_REPO}" . \
  && git rev-parse HEAD > /tmp/client-commit
-# npm install, not npm ci: the client repo git-ignores package-lock.json (HC-25)
-RUN npm install --no-audit --no-fund && npm run build
+# npm install, not npm ci: the client repo git-ignores package-lock.json (HC-25).
+# --ignore-scripts: no dependency needs an install script (sass is pure JS)
+RUN npm install --ignore-scripts --no-audit --no-fund && npm run build
 
 # ---- serve: unprivileged nginx (uid 101), no shell needed at runtime
 FROM ${NGINX_IMAGE}
