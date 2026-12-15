@@ -279,8 +279,11 @@ resource "aws_efs_file_system_policy" "eb" {
         Sid       = "EbInstanceReadWrite"
         Effect    = "Allow"
         Principal = { AWS = aws_iam_role.eb_ec2.arn }
-        Action    = ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite"]
-        Resource  = aws_efs_file_system.eb.arn
+        # ClientRootAccess: the prebuild hook runs as root and creates the
+        # blobs (uid 10001) and letsencrypt (root, 0700) directories. Without
+        # it EFS squashes root to nfsnobody and the hook fails on chown.
+        Action   = ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite", "elasticfilesystem:ClientRootAccess"]
+        Resource = aws_efs_file_system.eb.arn
       },
     ]
   })
