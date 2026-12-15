@@ -532,7 +532,9 @@ data "aws_iam_policy_document" "jenkins" {
     sid = "EbStorageBucket"
     actions = [
       "s3:CreateBucket",
+      "s3:DeleteObject",
       "s3:GetBucketLocation",
+      "s3:GetBucketPolicy",
       "s3:GetObject",
       "s3:GetObjectAcl",
       "s3:ListBucket",
