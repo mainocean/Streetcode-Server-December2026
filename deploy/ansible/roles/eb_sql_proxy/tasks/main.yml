@@ -1,0 +1,39 @@
+# HC-35: does not restart, rebuild or re-check-out the Streetcode stack.
+- name: Create the proxy directory
+  ansible.builtin.file:
+    path: "{{ eb_sql_proxy_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the proxy compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ eb_sql_proxy_dir }}/compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Start the proxy
+  when: eb_sql_proxy_enabled
+  ansible.builtin.command:
+    cmd: docker compose -f compose.yml up -d --remove-orphans
+    chdir: "{{ eb_sql_proxy_dir }}"
+  register: eb_sql_proxy_up
+  changed_when: eb_sql_proxy_up.stderr is search('Created|Recreated|Started|Removed')
+
+- name: Stop and remove the proxy
+  when: not eb_sql_proxy_enabled
+  ansible.builtin.command:
+    cmd: docker compose -f compose.yml down
+    chdir: "{{ eb_sql_proxy_dir }}"
+  register: eb_sql_proxy_down
+  changed_when: eb_sql_proxy_down.stderr is search('Removed|Stopped')
+
+- name: Check the proxy answers on the private address
+  when: eb_sql_proxy_enabled
+  ansible.builtin.wait_for:
+    host: "{{ eb_sql_proxy_bind_address }}"
+    port: "{{ eb_sql_proxy_port }}"
+    timeout: 30

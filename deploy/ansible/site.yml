@@ -11,6 +11,10 @@
     # HC-31: build the React client here, the edge VM serves it
     - role: client
       tags: [client]
+    # HC-35: MS SQL for the Elastic Beanstalk API, no restart of the stack.
+    # Only with: ansible-playbook site.yml --limit streetcode --tags eb_sql
+    - role: eb_sql_proxy
+      tags: [never, eb_sql]
 
 # HC-31: the public entry point. Host nginx serves the client and proxies
 # /api and /swagger to the API VM above, so run both plays together:

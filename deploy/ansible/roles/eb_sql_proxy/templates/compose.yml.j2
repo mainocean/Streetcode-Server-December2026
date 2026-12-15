@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+# HC-35: MS SQL for the Elastic Beanstalk API. TCP pass-through only: the
+# TLS that the SQL client negotiates goes through unchanged.
+name: streetcode-eb-sql-proxy
+
+services:
+  socat:
+    image: {{ eb_sql_proxy_image }}
+    # Host network: the target is MS SQL's loopback-only port
+    network_mode: host
+    command:
+      - "TCP-LISTEN:{{ eb_sql_proxy_port }},bind={{ eb_sql_proxy_bind_address }},fork,reuseaddr,max-children={{ eb_sql_proxy_max_connections }}"
+      - "TCP:{{ eb_sql_proxy_target }}"
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: {{ eb_sql_proxy_max_connections + 10 }}
+    restart: unless-stopped
