@@ -465,9 +465,10 @@ data "aws_iam_policy_document" "jenkins" {
     ]
     resources = [for r in aws_ecr_repository.eb : r.arn]
   }
+  # UpdateEnvironment reads the bundle with the caller's rights, ACL included
   statement {
     sid       = "UploadBundles"
-    actions   = ["s3:PutObject", "s3:GetObject"]
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:GetObjectAcl", "s3:GetObjectVersion"]
     resources = ["${aws_s3_bucket.eb_versions.arn}/*"]
   }
   statement {
@@ -533,8 +534,10 @@ data "aws_iam_policy_document" "jenkins" {
       "s3:CreateBucket",
       "s3:GetBucketLocation",
       "s3:GetObject",
+      "s3:GetObjectAcl",
       "s3:ListBucket",
       "s3:PutObject",
+      "s3:PutObjectAcl",
     ]
     resources = [
       "arn:aws:s3:::elasticbeanstalk-${var.region}-${data.aws_caller_identity.current.account_id}",
