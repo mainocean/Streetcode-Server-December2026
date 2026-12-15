@@ -23,8 +23,9 @@ pipeline {
     WEB_IMAGE = "streetcode-web:ci-${env.BUILD_NUMBER}"
     // HC-35: client branch baked into the web image
     CLIENT_REF = 'main'
-    // HC-35: set to 'false' to build and scan without touching AWS
-    EB_DEPLOY = 'true'
+    // HC-35: 'true' pushes to ECR and deploys to EB. Off until the Jenkins
+    // instance role is attached to the API VM (see deploy/eb/README.md)
+    EB_DEPLOY = 'false'
   }
 
   stages {

@@ -15,8 +15,10 @@ fi
 LOCAL_API=$1 LOCAL_WEB=$2 TAG=$3
 
 REGION=${AWS_REGION:-eu-north-1}
-EB_APP=${EB_APP:-streetcode}
-EB_ENV=${EB_ENV:-streetcode-staging}
+# Same prefix as var.name_prefix in deploy/eb/terraform
+NAME_PREFIX=${NAME_PREFIX:-streetcode-test}
+EB_APP=${EB_APP:-$NAME_PREFIX}
+EB_ENV=${EB_ENV:-$NAME_PREFIX-staging}
 AWS_CLI_IMAGE=${AWS_CLI_IMAGE:-public.ecr.aws/aws-cli/aws-cli:2.44.0}
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,16 +26,23 @@ work=$(mktemp -d)
 export DOCKER_CONFIG="$work/docker"   # ECR login token never lands in ~/.docker
 trap 'rm -rf "$work"' EXIT
 
+# From an admin machine (test copy) the CLI container gets the named
+# profile read-only; on the Jenkins host it uses the instance role.
+profile_args=()
+if [ -n "${AWS_PROFILE:-}" ]; then
+  profile_args=(-e AWS_PROFILE="$AWS_PROFILE" -v "$HOME/.aws:/root/.aws:ro")
+fi
+
 aws() {
-  docker run --rm --network host -e AWS_REGION="$REGION" \
+  docker run --rm --network host -e AWS_REGION="$REGION" "${profile_args[@]}" \
     -v "$work:/work" -w /work "$AWS_CLI_IMAGE" "$@"
 }
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
-API_IMAGE="$REGISTRY/streetcode-api:$TAG"
-WEB_IMAGE="$REGISTRY/streetcode-web:$TAG"
-BUCKET="streetcode-eb-versions-$ACCOUNT"
+API_IMAGE="$REGISTRY/$NAME_PREFIX-api:$TAG"
+WEB_IMAGE="$REGISTRY/$NAME_PREFIX-web:$TAG"
+BUCKET="$NAME_PREFIX-eb-versions-$ACCOUNT"
 
 echo "== push to $REGISTRY"
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"

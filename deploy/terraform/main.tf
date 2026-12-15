@@ -64,8 +64,6 @@ resource "aws_instance" "app" {
   key_name                    = aws_key_pair.admin.key_name
   vpc_security_group_ids      = [aws_security_group.app.id]
   associate_public_ip_address = true
-  # HC-35: Jenkins on this host pushes images and deploys to EB with this role
-  iam_instance_profile = aws_iam_instance_profile.jenkins.name
 
   # IMDSv2 only; hop limit 1 keeps containers away from instance credentials
   metadata_options {

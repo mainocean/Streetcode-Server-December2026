@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (git-ignored). See deploy/eb/README.md.
+admin_cidr         = "203.0.113.10/32"
+eb_acme_email      = "you@example.com"
+eb_oauth_client_id = "<GitHub OAuth App client ID>"
+
+# Test copy by default; keep it unless you are moving the live stand
+# name_prefix = "streetcode-test"
+# ssm_prefix  = "/streetcode-test/staging"
+
+# MS SQL on the live API VM for the EB API (adds one rule to streetcode-app)
+# live_sql_access = true
+
+# Who may open the site on 443 (oauth2-proxy still asks for GitHub sign-in)
+# http_cidr = "0.0.0.0/0"

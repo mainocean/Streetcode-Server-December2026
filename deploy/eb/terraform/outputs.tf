@@ -20,5 +20,5 @@ output "eb_versions_bucket" {
 
 output "app_private_ip" {
   description = "MS SQL address for the db_connection_string parameter (Server=<this>,1433;...)"
-  value       = aws_instance.app.private_ip
+  value       = data.aws_instance.app.private_ip
 }

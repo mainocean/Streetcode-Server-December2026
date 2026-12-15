@@ -14,16 +14,12 @@
 # state that must survive (uploaded images and audio, the TLS certificate)
 # lives on EFS, not on the instance disk.
 
-data "aws_caller_identity" "current" {}
-
-data "aws_subnet" "app" {
-  id = aws_instance.app.subnet_id
-}
-
 locals {
-  eb_name       = "streetcode"
-  eb_env_name   = "streetcode-staging"
-  eb_ssm_prefix = "/streetcode/staging"
+  # Every name starts with var.name_prefix: the test copy (streetcode-test)
+  # and a later live stack (streetcode) can exist side by side
+  eb_name       = var.name_prefix
+  eb_env_name   = "${var.name_prefix}-staging"
+  eb_ssm_prefix = var.ssm_prefix
   # Parameters the app cannot start without. Create them before the first
   # apply (deploy/eb/README.md): EB fails the deployment on a missing one.
   # Terraform only references them, so no secret value lands in the state.
@@ -41,7 +37,7 @@ locals {
 # ---------------------------------------------------------------- images ---
 
 resource "aws_ecr_repository" "eb" {
-  for_each = toset(["streetcode-api", "streetcode-web"])
+  for_each = toset(["${var.name_prefix}-api", "${var.name_prefix}-web"])
 
   name = each.key
   # A tag always means the same image: Jenkins tags by build number + commit
@@ -54,8 +50,6 @@ resource "aws_ecr_repository" "eb" {
   encryption_configuration {
     encryption_type = "AES256"
   }
-
-  tags = { Card = "HC-35" }
 }
 
 resource "aws_ecr_lifecycle_policy" "eb" {
@@ -79,8 +73,7 @@ resource "aws_ecr_lifecycle_policy" "eb" {
 # ------------------------------------------------------ application bundles ---
 
 resource "aws_s3_bucket" "eb_versions" {
-  bucket = "streetcode-eb-versions-${data.aws_caller_identity.current.account_id}"
-  tags   = { Card = "HC-35" }
+  bucket = "${var.name_prefix}-eb-versions-${data.aws_caller_identity.current.account_id}"
 }
 
 resource "aws_s3_bucket_public_access_block" "eb_versions" {
@@ -137,10 +130,9 @@ resource "aws_s3_bucket_policy" "eb_versions_tls" {
 # ------------------------------------------------------------------ network ---
 
 resource "aws_security_group" "eb" {
-  name        = "streetcode-eb"
+  name        = "${var.name_prefix}-eb"
   description = "Streetcode EB instance: HTTPS for the team, HTTP for ACME and the redirect"
   vpc_id      = data.aws_vpc.default.id
-  tags        = { Card = "HC-35" }
 }
 
 # Port 80 answers only the Let's Encrypt HTTP-01 challenge (at instance boot)
@@ -172,8 +164,12 @@ resource "aws_vpc_security_group_egress_rule" "eb_all" {
 }
 
 # MS SQL stays on the API VM. Only the EB instance reaches it, by group.
+# This is the one change this module makes to a live resource (a rule on
+# the live streetcode-app group), so it is off until var.live_sql_access.
 resource "aws_vpc_security_group_ingress_rule" "app_mssql_from_eb" {
-  security_group_id            = aws_security_group.app.id
+  count = var.live_sql_access ? 1 : 0
+
+  security_group_id            = data.aws_security_group.app.id
   description                  = "MS SQL from the EB instance only"
   referenced_security_group_id = aws_security_group.eb.id
   ip_protocol                  = "tcp"
@@ -186,7 +182,7 @@ resource "aws_vpc_security_group_ingress_rule" "app_mssql_from_eb" {
 # One Zone EFS in the API VM's AZ: the EB instance is pinned to that subnet,
 # so no cross-AZ traffic and half the price of regional EFS.
 resource "aws_efs_file_system" "eb" {
-  creation_token         = "streetcode-eb"
+  creation_token         = "${var.name_prefix}-eb"
   availability_zone_name = data.aws_subnet.app.availability_zone
   encrypted              = true
   throughput_mode        = "elastic"
@@ -196,8 +192,7 @@ resource "aws_efs_file_system" "eb" {
   }
 
   tags = {
-    Name = "streetcode-eb"
-    Card = "HC-35"
+    Name = "${var.name_prefix}-eb"
   }
 }
 
@@ -210,10 +205,9 @@ resource "aws_efs_backup_policy" "eb" {
 }
 
 resource "aws_security_group" "efs" {
-  name        = "streetcode-efs"
+  name        = "${var.name_prefix}-efs"
   description = "Streetcode EFS: NFS from the EB instance only"
   vpc_id      = data.aws_vpc.default.id
-  tags        = { Card = "HC-35" }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "efs_from_eb" {
@@ -271,9 +265,8 @@ data "aws_iam_policy_document" "ec2_assume" {
 # The EB instance: EB agent basics, SSM sessions instead of SSH, pull from
 # our two ECR repositories, read our SSM parameters, mount our EFS.
 resource "aws_iam_role" "eb_ec2" {
-  name               = "streetcode-eb-ec2"
+  name               = "${var.name_prefix}-eb-ec2"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
-  tags               = { Card = "HC-35" }
 }
 
 resource "aws_iam_role_policy_attachment" "eb_ec2_managed" {
@@ -328,13 +321,13 @@ data "aws_iam_policy_document" "eb_ec2" {
 }
 
 resource "aws_iam_role_policy" "eb_ec2" {
-  name   = "streetcode-eb-ec2"
+  name   = "${var.name_prefix}-eb-ec2"
   role   = aws_iam_role.eb_ec2.id
   policy = data.aws_iam_policy_document.eb_ec2.json
 }
 
 resource "aws_iam_instance_profile" "eb_ec2" {
-  name = "streetcode-eb-ec2"
+  name = "${var.name_prefix}-eb-ec2"
   role = aws_iam_role.eb_ec2.name
 }
 
@@ -355,9 +348,8 @@ data "aws_iam_policy_document" "eb_service_assume" {
 }
 
 resource "aws_iam_role" "eb_service" {
-  name               = "streetcode-eb-service"
+  name               = "${var.name_prefix}-eb-service"
   assume_role_policy = data.aws_iam_policy_document.eb_service_assume.json
-  tags               = { Card = "HC-35" }
 }
 
 resource "aws_iam_role_policy_attachment" "eb_service" {
@@ -371,10 +363,12 @@ resource "aws_iam_role_policy_attachment" "eb_service" {
 
 # Jenkins runs on the API VM host and deploys from there with the VM's
 # instance role (IMDS hop limit 1: build containers cannot use it).
+# Not attached to the API VM by this module: that would change a live
+# instance. The test copy deploys with jenkins-deploy.sh from an admin
+# machine; the attachment belongs to the PR that retires the edge VM.
 resource "aws_iam_role" "jenkins" {
-  name               = "streetcode-jenkins"
+  name               = "${var.name_prefix}-jenkins"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
-  tags               = { Card = "HC-35" }
 }
 
 data "aws_iam_policy_document" "jenkins" {
@@ -475,13 +469,13 @@ data "aws_iam_policy_document" "jenkins" {
 }
 
 resource "aws_iam_role_policy" "jenkins" {
-  name   = "streetcode-jenkins-deploy"
+  name   = "${var.name_prefix}-jenkins-deploy"
   role   = aws_iam_role.jenkins.id
   policy = data.aws_iam_policy_document.jenkins.json
 }
 
 resource "aws_iam_instance_profile" "jenkins" {
-  name = "streetcode-jenkins"
+  name = "${var.name_prefix}-jenkins"
   role = aws_iam_role.jenkins.name
 }
 
@@ -501,8 +495,6 @@ resource "aws_elastic_beanstalk_application" "eb" {
     max_count             = 15
     delete_source_from_s3 = true
   }
-
-  tags = { Card = "HC-35" }
 }
 
 resource "aws_elastic_beanstalk_environment" "staging" {
@@ -586,8 +578,6 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       value     = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.eb_ssm_prefix}/${setting.value}"
     }
   }
-
-  tags = { Card = "HC-35" }
 
   depends_on = [
     aws_efs_mount_target.eb,
