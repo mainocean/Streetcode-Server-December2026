@@ -269,9 +269,11 @@ resource "aws_iam_role" "eb_ec2" {
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
 }
 
+# AWSElasticBeanstalkWebTier is not attached: besides the EB basics it
+# allows bedrock:InvokeModel and aws-marketplace:Subscribe on "*". Its EB
+# part is copied into the inline policy below instead.
 resource "aws_iam_role_policy_attachment" "eb_ec2_managed" {
   for_each = toset([
-    "arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier",
     "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
   ])
   role       = aws_iam_role.eb_ec2.name
@@ -297,6 +299,39 @@ data "aws_iam_policy_document" "eb_ec2" {
     sid       = "ReadStagingParameters"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
     resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.eb_ssm_prefix}/*"]
+  }
+  # AmazonSSMManagedInstanceCore allows ssm:GetParameter(s) on "*". Without
+  # this deny the instance could read every parameter in the account,
+  # the live /streetcode/staging secrets included.
+  statement {
+    sid           = "NoOtherParameters"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+    not_resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.eb_ssm_prefix}/*"]
+  }
+  # The EB part of AWSElasticBeanstalkWebTier: logs, bundles, health
+  statement {
+    sid       = "EbBundles"
+    actions   = ["s3:Get*", "s3:List*", "s3:PutObject"]
+    resources = ["arn:aws:s3:::elasticbeanstalk-*", "arn:aws:s3:::elasticbeanstalk-*/*"]
+  }
+  statement {
+    sid       = "EbLogs"
+    actions   = ["logs:PutLogEvents", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:DescribeLogGroups"]
+    resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/elasticbeanstalk*"]
+  }
+  statement {
+    sid     = "EbHealth"
+    actions = ["elasticbeanstalk:PutInstanceStatistics"]
+    resources = [
+      "arn:aws:elasticbeanstalk:${var.region}:${data.aws_caller_identity.current.account_id}:application/${local.eb_name}",
+      "arn:aws:elasticbeanstalk:${var.region}:${data.aws_caller_identity.current.account_id}:environment/${local.eb_name}/${local.eb_env_name}",
+    ]
+  }
+  statement {
+    sid       = "EbHealthRead"
+    actions   = ["elasticbeanstalk:DescribeEvents", "elasticbeanstalk:DescribeEnvironmentHealth"]
+    resources = ["*"]
   }
   statement {
     sid       = "DecryptWithTheSsmKey"
@@ -436,7 +471,8 @@ data "aws_iam_policy_document" "jenkins" {
       "cloudformation:CancelUpdateStack",
       "cloudformation:UpdateStack",
     ]
-    resources = ["arn:aws:cloudformation:${var.region}:${data.aws_caller_identity.current.account_id}:stack/awseb-*"]
+    # Only this environment's stack, not every EB stack in the account
+    resources = ["arn:aws:cloudformation:${var.region}:${data.aws_caller_identity.current.account_id}:stack/awseb-${aws_elastic_beanstalk_environment.staging.id}-stack/*"]
   }
   statement {
     sid = "DeployOnTheEnvironmentAsg"
