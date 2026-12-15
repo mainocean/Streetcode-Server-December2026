@@ -5,7 +5,7 @@
 #   123456789012.dkr.ecr.eu-north-1.amazonaws.com/streetcode-api:42-1a2b3c4
 set -euo pipefail
 
-if [ $# -ne 3 ]; then
+if [[ $# -ne 3 ]]; then
   echo "usage: $0 <api image> <web image> <output.zip>" >&2
   exit 2
 fi

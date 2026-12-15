@@ -41,7 +41,7 @@ echo "Site name: $HOST"
 
 needs_cert() {
   local crt="$LE_DIR/live/$HOST/fullchain.pem"
-  [ -s "$crt" ] || return 0
+  [[ -s "$crt" ]] || return 0
   ! openssl x509 -checkend $((30 * 24 * 3600)) -noout -in "$crt"
 }
 
@@ -60,7 +60,7 @@ if needs_cert; then
 fi
 
 install -d -o root -g "$NGINX_UID" -m 0750 "$OUT"
-if [ -s "$LE_DIR/live/$HOST/fullchain.pem" ]; then
+if [[ -s "$LE_DIR/live/$HOST/fullchain.pem" ]]; then
   install -o root -g "$NGINX_UID" -m 0640 "$LE_DIR/live/$HOST/fullchain.pem" "$OUT/fullchain.pem"
   install -o root -g "$NGINX_UID" -m 0640 "$LE_DIR/live/$HOST/privkey.pem" "$OUT/privkey.pem"
 else

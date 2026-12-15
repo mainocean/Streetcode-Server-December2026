@@ -8,7 +8,7 @@
 # containers cannot (hop limit 1). No access keys anywhere.
 set -euo pipefail
 
-if [ $# -ne 3 ]; then
+if [[ $# -ne 3 ]]; then
   echo "usage: $0 <local api image> <local web image> <tag>" >&2
   exit 2
 fi
@@ -29,7 +29,7 @@ trap 'rm -rf "$work"' EXIT
 # From an admin machine (test copy) the CLI container gets the named
 # profile read-only; on the Jenkins host it uses the instance role.
 profile_args=()
-if [ -n "${AWS_PROFILE:-}" ]; then
+if [[ -n "${AWS_PROFILE:-}" ]]; then
   profile_args=(-e AWS_PROFILE="$AWS_PROFILE" -v "$HOME/.aws:/root/.aws:ro")
 fi
 
@@ -69,7 +69,7 @@ read -r version health < <(aws elasticbeanstalk describe-environments \
   --environment-names "$EB_ENV" \
   --query 'Environments[0].[VersionLabel,Health]' --output text)
 echo "EB $EB_ENV: version $version, health $health"
-if [ "$version" != "$TAG" ] || [ "$health" = "Red" ]; then
+if [[ "$version" != "$TAG" ]] || [[ "$health" = "Red" ]]; then
   aws elasticbeanstalk describe-events --environment-name "$EB_ENV" \
     --max-items 15 --query 'Events[].[EventDate,Severity,Message]' --output text >&2
   exit 1

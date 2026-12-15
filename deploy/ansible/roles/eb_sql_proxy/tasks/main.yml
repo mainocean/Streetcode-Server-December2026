@@ -5,7 +5,7 @@
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    mode: "0750"
 
 - name: Write the proxy compose file
   ansible.builtin.template:
@@ -13,7 +13,7 @@
     dest: "{{ eb_sql_proxy_dir }}/compose.yml"
     owner: root
     group: root
-    mode: "0644"
+    mode: "0640"
 
 - name: Let the VPC reach the proxy through firewalld
   ansible.posix.firewalld:

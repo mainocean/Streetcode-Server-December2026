@@ -20,12 +20,12 @@ echo "Prefix: $PREFIX"
 echo "MS SQL address for the connection string: $APP_IP"
 
 read -rsp "Client secret of this stack's GitHub OAuth App: " oauth; echo
-[ -n "$oauth" ] || { echo "empty secret" >&2; exit 1; }
+[[ -n "$oauth" ]] || { echo "empty secret" >&2; exit 1; }
 
 umask 077; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # The deploy role prefixes the generated SA password with "Sc1-"
-fmt='Server=%s,1433;Database=StreetcodeDb;User Id=sa;Password=Sc1-%s;TrustServerCertificate=True;MultipleActiveResultSets=true'  # gitleaks:allow (format string)
-printf "$fmt" "$APP_IP" "$(tr -d '\n' < "$S/sa_password")" > "$tmp/db"
+fmt='Server=%s,1433;Database=StreetcodeDb;User Id=sa;Password=%s;TrustServerCertificate=True;MultipleActiveResultSets=true'  # gitleaks:allow (format string)
+printf "$fmt" "$APP_IP" "Sc1-$(tr -d '\n' < "$S/sa_password")" > "$tmp/db"
 tr -d '\n' < "$S/blob_store_key" > "$tmp/blob"
 printf '%s' "$oauth" > "$tmp/oauth"; unset oauth
 # A fresh cookie secret: stacks never share sign-in sessions

@@ -11,5 +11,5 @@ grep -E '^(STREETCODE_|ASPNETCORE_)[A-Za-z0-9_]*=.+' .env > api.env || true
 grep -E '^OAUTH2_PROXY_[A-Z0-9_]*=.+' .env > oauth2-proxy.env || true
 
 for f in api.env oauth2-proxy.env; do
-  [ -s "$f" ] || { echo "$f is empty: check the EB environment properties" >&2; exit 1; }
+  [[ -s "$f" ]] || { echo "$f is empty: check the EB environment properties" >&2; exit 1; }
 done
