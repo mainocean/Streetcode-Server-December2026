@@ -23,9 +23,9 @@ pipeline {
     WEB_IMAGE = "streetcode-web:ci-${env.BUILD_NUMBER}"
     // HC-35: client branch baked into the web image
     CLIENT_REF = 'main'
-    // HC-35: 'true' pushes to ECR and deploys to EB. Off until the Jenkins
-    // instance role is attached to the API VM (see deploy/eb/README.md)
-    EB_DEPLOY = 'false'
+    // HC-35: 'true' pushes to ECR and deploys to EB with the VM's instance
+    // role (jenkins_on_live_vm in deploy/eb/terraform, see deploy/eb/README.md)
+    EB_DEPLOY = 'true'
   }
 
   stages {
