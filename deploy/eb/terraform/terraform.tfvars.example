@@ -12,3 +12,10 @@ eb_oauth_client_id = "<GitHub OAuth App client ID>"
 
 # Who may open the site on 443 (oauth2-proxy still asks for GitHub sign-in)
 # http_cidr = "0.0.0.0/0"
+
+# Fallback sign-in list while the org has not approved the OAuth App
+# eb_oauth_github_users = ["<your GitHub login>"]
+
+# Test copy: no nightly schedule, switch it on and off by hand
+# eb_schedule_enabled = false
+# eb_running          = true

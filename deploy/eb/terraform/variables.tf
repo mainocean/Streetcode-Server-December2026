@@ -114,7 +114,7 @@ variable "eb_oauth_github_users" {
 }
 
 variable "eb_optional_secrets" {
-  description = "Extra API settings => SSM parameter name under /streetcode/staging/, only for parameters that exist (e.g. { STREETCODE_Payment__Token = \"monobank_token\" })"
+  description = "Extra API settings => SSM parameter name under ssm_prefix, only for parameters that exist (e.g. { STREETCODE_Payment__Token = \"monobank_token\" })"
   type        = map(string)
   default     = {}
 }
