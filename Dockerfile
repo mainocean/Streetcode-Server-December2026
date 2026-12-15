@@ -30,8 +30,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS runtime
 # date check is off; apt still verifies the archive signatures.
 RUN rm -f /etc/apt/sources.list.d/* \
  && printf '%s\n' \
-      'deb http://archive.debian.org/debian bullseye main' \
-      'deb http://archive.debian.org/debian-security bullseye-security main' \
+      'deb https://archive.debian.org/debian bullseye main' \
+      'deb https://archive.debian.org/debian-security bullseye-security main' \
       > /etc/apt/sources.list \
  && apt-get -o Acquire::Check-Valid-Until=false update \
  && apt-get upgrade -y --no-install-recommends \
