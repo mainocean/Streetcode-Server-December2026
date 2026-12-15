@@ -158,6 +158,14 @@ Remove `aws_instance.edge`, its security group, `aws_eip.site` (releases
 rule on `streetcode-app` (the API VM no longer serves the site). Update
 HC-26 so EventBridge stops only `streetcode-dev`.
 
+### Jenkins CD (checked 15.12.2026)
+
+Every green build of `develop` runs: build and test → API and web images →
+Trivy (fixable CRITICAL fails the web image, marks the API unstable) → push to
+ECR → bundle to S3 → `update-environment` → wait for Green. Build #11 deployed
+`11-cefb5e0` this way. The test EB must be on (`eb_running = true`) when a
+build runs, or the stage waits for an environment without instances.
+
 ## Switching on and off
 
 | Variable | Effect |
@@ -213,6 +221,9 @@ the API reconnects to MS SQL.
 | API: `No route to host` to 1433 | firewalld on `streetcode-dev` | rich rule for the VPC in `eb_sql_proxy` |
 | Trivy gate fails on the web image | CVEs in the stable nginx line | nginx mainline + `apk upgrade` |
 | site hangs, nothing in nginx logs | your public IP changed | update `admin_cidr`, apply |
+| Jenkins: `Skipping file /work/eb-<tag>.zip. File/Directory is not readable` | SELinux enforcing on the Jenkins host (Oracle Linux): `container_t` may not read `user_tmp_t` | `jenkins-deploy.sh` mounts its temp dir with `:z` |
+| EB event: `not authorized to perform: s3:GetObjectAcl` / `s3:GetBucketPolicy` / `s3:DeleteObject` | `UpdateEnvironment` works on the bundle and on EB's storage bucket with the caller's rights; an admin profile hides it | the Jenkins role has these actions on the two buckets only; add the next one EB names, not the EB admin policy |
+| `apt-get upgrade` in the API image: `404 Not Found` | Debian 11 moved to `archive.debian.org` | the API `Dockerfile` uses the archive over HTTPS |
 
 ## Load balancer and domain
 
