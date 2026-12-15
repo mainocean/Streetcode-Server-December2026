@@ -33,9 +33,12 @@ if [[ -n "${AWS_PROFILE:-}" ]]; then
   profile_args=(-e AWS_PROFILE="$AWS_PROFILE" -v "$HOME/.aws:/root/.aws:ro")
 fi
 
+# :z relabels the private temp dir for containers: on the Jenkins host
+# (Oracle Linux, SELinux enforcing) the CLI container cannot read user_tmp_t
+# files otherwise, and the bundle upload fails with "not readable".
 aws() {
   docker run --rm --network host -e AWS_REGION="$REGION" "${profile_args[@]}" \
-    -v "$work:/work" -w /work "$AWS_CLI_IMAGE" "$@"
+    -v "$work:/work:z" -w /work "$AWS_CLI_IMAGE" "$@"
 }
 
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
