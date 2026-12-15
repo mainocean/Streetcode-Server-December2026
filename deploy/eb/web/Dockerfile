@@ -2,7 +2,9 @@
 # HC-35: the React client + nginx for Elastic Beanstalk (replaces the
 # edge VM, HC-31). Built by Jenkins, pushed to ECR as streetcode-web.
 ARG NODE_IMAGE=docker.io/library/node:20-bookworm
-ARG NGINX_IMAGE=docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+# Mainline: stable 1.30.6 carries four fixable CRITICAL CVEs (fixed in
+# 1.30.7, not published as an image yet). Pinned by digest.
+ARG NGINX_IMAGE=docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 # ---- build the client. Debian, not alpine: a dependency is fetched with git
 FROM ${NODE_IMAGE} AS build
@@ -16,6 +18,10 @@ RUN npm install --no-audit --no-fund && npm run build
 
 # ---- serve: unprivileged nginx (uid 101), no shell needed at runtime
 FROM ${NGINX_IMAGE}
+# Security fixes from Alpine that the base image does not have yet
+# (e.g. brotli-libs CVE-2026-111497); the build fails if apk cannot fetch them
+USER 0
+RUN apk upgrade --no-cache
 COPY --chown=root:root nginx-main.conf /etc/nginx/nginx.conf
 COPY --chown=root:root default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=root:root /src/dist /usr/share/nginx/html
