@@ -25,7 +25,15 @@ FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS runtime
 
 # .NET 6 is EOL and its images are no longer rebuilt, so Debian security
 # fixes (e.g. libgnutls30, CVE-2026-33845) come in here; Trivy fails otherwise.
-RUN apt-get update \
+# Debian 11 has moved to archive.debian.org: deb.debian.org still serves the
+# indexes but 404s on the packages. Archived Release files expire, so the
+# date check is off; apt still verifies the archive signatures.
+RUN rm -f /etc/apt/sources.list.d/* \
+ && printf '%s\n' \
+      'deb http://archive.debian.org/debian bullseye main' \
+      'deb http://archive.debian.org/debian-security bullseye-security main' \
+      > /etc/apt/sources.list \
+ && apt-get -o Acquire::Check-Valid-Until=false update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
