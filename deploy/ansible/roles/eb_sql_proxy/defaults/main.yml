@@ -1,0 +1,18 @@
+# HC-35: let the Elastic Beanstalk API reach MS SQL on this VM without
+# touching the running stack. MS SQL keeps listening on 127.0.0.1:1433 only;
+# a socat container on the host network forwards <private ip>:1433 to it.
+# Security group streetcode-app lets 1433 in from the EB instance group alone.
+eb_sql_proxy_dir: /opt/streetcode-eb-sql-proxy
+eb_sql_proxy_bind_address: "{{ ansible_facts.default_ipv4.address }}"
+eb_sql_proxy_port: 1433
+eb_sql_proxy_target: 127.0.0.1:1433
+# Pinned by digest: the tag alone could be re-pushed
+eb_sql_proxy_image: docker.io/alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+# firewalld on the VM rejects 1433 ("No route to host" in the API log).
+# Allowed from the VPC only; security group streetcode-app still narrows it
+# to the EB instance group.
+eb_sql_proxy_allowed_cidr: 172.31.0.0/16
+# Simultaneous connections the API pool may open
+eb_sql_proxy_max_connections: 50
+# false stops and removes the proxy (rollback)
+eb_sql_proxy_enabled: true

@@ -39,6 +39,14 @@
         api:
           ports: !override
             - "{{ deploy_http_port }}:8080"
+      {% if deploy_mssql_bind_address %}
+        # HC-35: the Elastic Beanstalk API reaches MS SQL over the VPC.
+        # Private address only; security group streetcode-app allows 1433
+        # from the EB instance group alone.
+        mssql:
+          ports: !override
+            - "{{ deploy_mssql_bind_address }}:1433:1433"
+      {% endif %}
 
 - name: Build and start the stack
   become: true

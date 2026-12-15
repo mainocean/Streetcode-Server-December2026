@@ -10,3 +10,11 @@ ansible/inventory.ini
 ansible/.secrets/
 # HC-31: client build handed from the API VM to the edge VM
 ansible/.build/
+
+# HC-35: the Elastic Beanstalk module keeps its own state, apart from the live stand
+eb/terraform/.terraform/
+eb/terraform/*.tfstate
+eb/terraform/*.tfstate.*
+eb/terraform/*.plan
+eb/terraform/terraform.tfvars
+eb/terraform/crash.log

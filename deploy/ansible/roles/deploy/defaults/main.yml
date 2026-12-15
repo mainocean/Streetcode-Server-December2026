@@ -4,6 +4,11 @@ deploy_repo: https://github.com/mainocean/Streetcode-Server-December2026.git
 deploy_version: develop
 deploy_db_name: StreetcodeDb
 deploy_http_port: 80
+# HC-35: publish MS SQL on the VM's private address for the EB instance:
+#   deploy_mssql_bind_address: "{{ ansible_facts.default_ipv4.address }}"
+# Empty (default) keeps it on loopback (127.0.0.1, docker-compose.yml), so the
+# live stand does not change until the EB stack is ready to use it.
+deploy_mssql_bind_address: ""
 # Generated once on the control machine, stored in ansible/.secrets/ (git-ignored).
 # The "Sc1-" prefix guarantees upper, lower and digit for the MS SQL policy.
 deploy_sa_password: "Sc1-{{ lookup('ansible.builtin.password', playbook_dir + '/.secrets/sa_password', chars=['ascii_letters', 'digits'], length=24) }}"
