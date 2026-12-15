@@ -23,6 +23,12 @@ RUN dotnet publish Streetcode.WebApi/Streetcode.WebApi.csproj \
 # ---- runtime: ASP.NET only, no SDK, no curl/gpg ----
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS runtime
 
+# .NET 6 is EOL and its images are no longer rebuilt, so Debian security
+# fixes (e.g. libgnutls30, CVE-2026-33845) come in here; Trivy fails otherwise.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 # .NET 6 images have no built-in non-root user, so create one.
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home \
