@@ -46,8 +46,9 @@ needs_cert() {
 }
 
 if needs_cert; then
-  # On a redeploy our nginx holds port 80: stop it for the challenge
-  docker ps -q --filter label=com.docker.compose.service=web | xargs -r docker stop
+  # Whatever runs now holds port 80 (our nginx on a redeploy, the EB sample
+  # app on the first one): stop it for the challenge, compose starts ours
+  docker ps -q --filter publish=80 | xargs -r docker stop
   if docker run --rm -p 80:80 -v "$LE_DIR:/etc/letsencrypt" "$CERTBOT_IMAGE" \
        certonly --standalone --non-interactive --agree-tos \
        --email "$EMAIL" --no-eff-email --keep-until-expiring \
