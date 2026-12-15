@@ -119,8 +119,19 @@ Check from the EB instance (SSM Run Command):
 ### 7. Deploy
 
 Jenkins deploys when `EB_DEPLOY = 'true'` in the `Jenkinsfile` and the
-`<prefix>-jenkins` role is attached to `streetcode-dev`. Both are off for now,
-so the first rollout runs from a machine with Docker and the profile:
+`<prefix>-jenkins` profile is on `streetcode-dev`. Put it there with
+`jenkins_on_live_vm = true` in `terraform.tfvars` and `terraform apply`;
+`false` and another apply take it off. The profile also carries
+`AmazonSSMManagedInstanceCore`: the VM reaches SSM through Default Host
+Management, and once it has a profile the agent may switch to it, which
+would cut off `ssh streetcode-dev` and the Jenkins tunnel. After the apply:
+
+```bash
+ssh streetcode-dev hostname    # SSM still works
+```
+
+Without Jenkins (or for the very first rollout) run the same script from a
+machine with Docker and the profile:
 
 ```bash
 docker build --pull -t streetcode-api:local .
