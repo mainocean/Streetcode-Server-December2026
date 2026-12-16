@@ -1,18 +1,22 @@
-# HC-35: staging on AWS Elastic Beanstalk, replaces the edge VM (HC-31).
+# HC-35 + HC-38: staging on AWS Elastic Beanstalk behind a load balancer.
 #
-#   internet -> EB instance (Docker on AL2023, single instance, EB's own EIP)
-#                 web (nginx: TLS, client static, HC-25 rewrite)
+#   internet -> Route 53: staging.<domain> (dns.tf)
+#            -> Application Load Balancer, TLS with an ACM certificate,
+#               in every AZ of the default VPC
+#            -> EB instances, eb_min_instances..eb_max_instances (Docker on AL2023)
+#                 web (nginx: client static, HC-25 rewrite, /healthz)
 #                   -> oauth2-proxy (GitHub team sign-in, #36)
 #                   -> api (Streetcode API image from ECR)
 #            -> streetcode-dev VM: MS SQL on 1433 (from the EB group only) + Jenkins
 #
-# No load balancer: single instance keeps the bill at one t3.small plus the
-# address. Switching to LoadBalanced later is one setting plus an ACM
-# certificate, which needs a domain we control (sslip.io cannot get one).
+# Several instances: one can fail or be replaced and the site stays up,
+# Jenkins deploys one batch at a time (RollingWithAdditionalBatch) without
+# downtime, and the group scales out on CPU.
 #
-# EB replaces the instance every morning (scheduled scale 0 -> 1), so the
-# state that must survive (uploaded images and audio, the TLS certificate)
-# lives on EFS, not on the instance disk.
+# EB replaces the instances every morning (scheduled scale 0 -> N), and they
+# run in several AZs, so the uploads live on a regional EFS shared by all.
+# The cookie session of oauth2-proxy needs no sticky sessions: every
+# instance has the same cookie secret from SSM.
 
 locals {
   # Every name starts with var.name_prefix: the test copy (streetcode-test)
@@ -139,33 +143,53 @@ resource "aws_s3_bucket_policy" "eb_versions_tls" {
 
 # ------------------------------------------------------------------ network ---
 
+resource "aws_security_group" "alb" {
+  #checkov:skip=CKV2_AWS_5:attached through the EB setting aws:elbv2:loadbalancer SecurityGroups
+  name        = "${var.name_prefix}-alb"
+  description = "Streetcode ALB: HTTPS for the team, HTTP only to redirect"
+  vpc_id      = data.aws_vpc.default.id
+}
+
+# Port 80 only answers with a redirect to HTTPS (nginx, by X-Forwarded-Proto)
+resource "aws_vpc_security_group_ingress_rule" "alb" {
+  for_each = { http = 80, https = 443 }
+
+  security_group_id = aws_security_group.alb.id
+  description       = each.key == "https" ? "HTTPS to the site; oauth2-proxy still asks for a GitHub sign-in" : "HTTP: redirect to HTTPS"
+  cidr_ipv4         = coalesce(var.http_cidr, var.admin_cidr)
+  ip_protocol       = "tcp"
+  from_port         = each.value
+  to_port           = each.value
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_to_eb" {
+  security_group_id            = aws_security_group.alb.id
+  description                  = "To the EB instances: nginx and health checks"
+  referenced_security_group_id = aws_security_group.eb.id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
+}
+
 resource "aws_security_group" "eb" {
   #checkov:skip=CKV2_AWS_5:attached through the EB setting aws:autoscaling:launchconfiguration SecurityGroups
   name        = "${var.name_prefix}-eb"
+  # The description is the HC-35 one on purpose: changing it replaces the
+  # group, which the running environment and the SQL rule on the live VM use
   description = "Streetcode EB instance: HTTPS for the team, HTTP for ACME and the redirect"
   vpc_id      = data.aws_vpc.default.id
 }
 
-# Port 80 answers only the Let's Encrypt HTTP-01 challenge (at instance boot)
-# and redirects everything else to HTTPS. The challenge comes from Let's
-# Encrypt's own addresses, so this port cannot be limited to the team.
-resource "aws_vpc_security_group_ingress_rule" "eb_http" {
-  #checkov:skip=CKV_AWS_260:Let's Encrypt HTTP-01 comes from any address; nginx only redirects to HTTPS
-  security_group_id = aws_security_group.eb.id
-  description       = "HTTP: ACME challenge and redirect to HTTPS"
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
-}
-
-resource "aws_vpc_security_group_ingress_rule" "eb_https" {
-  security_group_id = aws_security_group.eb.id
-  description       = "HTTPS to the site; oauth2-proxy still asks for a GitHub sign-in"
-  cidr_ipv4         = coalesce(var.http_cidr, var.admin_cidr)
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+# The instances keep a public address for outbound traffic (no NAT gateway,
+# ~$35 a month), but nothing reaches them from outside except the ALB
+resource "aws_vpc_security_group_ingress_rule" "eb_from_alb" {
+  #checkov:skip=CKV_AWS_260:source is the ALB security group, not 0.0.0.0/0
+  security_group_id            = aws_security_group.eb.id
+  description                  = "HTTP from the load balancer"
+  referenced_security_group_id = aws_security_group.alb.id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
 }
 
 # Outbound by purpose instead of "everything". DNS (VPC resolver), NTP and
@@ -173,7 +197,7 @@ resource "aws_vpc_security_group_ingress_rule" "eb_https" {
 #trivy:ignore:AWS-0104 HTTPS to AWS APIs, GitHub and registries has no fixed address list
 resource "aws_vpc_security_group_egress_rule" "eb_https" {
   security_group_id = aws_security_group.eb.id
-  description       = "HTTPS out: ECR, S3, SSM, EB, GitHub sign-in, ACME, image and package registries"
+  description       = "HTTPS out: ECR, S3, SSM, EB, GitHub sign-in, image and package registries"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 443
@@ -214,21 +238,21 @@ resource "aws_vpc_security_group_ingress_rule" "app_mssql_from_eb" {
 
 # ---------------------------------------------------------- persistent data ---
 
-# One Zone EFS in the API VM's AZ: the EB instance is pinned to that subnet,
-# so no cross-AZ traffic and half the price of regional EFS.
+# Regional EFS (HC-38): the instances run in several AZs and all of them
+# serve the same uploads. Replaces the One Zone file system of HC-35; the
+# test uploads on it are not copied (deploy/eb/README.md).
 resource "aws_efs_file_system" "eb" {
   #checkov:skip=CKV_AWS_184:encrypted with the AWS managed key; a CMK costs $1 a month
-  creation_token         = "${var.name_prefix}-eb"
-  availability_zone_name = data.aws_subnet.app.availability_zone
-  encrypted              = true
-  throughput_mode        = "elastic"
+  creation_token  = "${var.name_prefix}-eb-regional"
+  encrypted       = true
+  throughput_mode = "elastic"
 
   lifecycle_policy {
     transition_to_ia = "AFTER_30_DAYS"
   }
 
   tags = {
-    Name = "${var.name_prefix}-eb"
+    Name = "${var.name_prefix}-eb-regional"
   }
 }
 
@@ -255,9 +279,12 @@ resource "aws_vpc_security_group_ingress_rule" "efs_from_eb" {
   to_port                      = 2049
 }
 
+# One mount target per AZ the instances may land in
 resource "aws_efs_mount_target" "eb" {
+  for_each = toset(data.aws_subnets.default.ids)
+
   file_system_id  = aws_efs_file_system.eb.id
-  subnet_id       = data.aws_subnet.app.id
+  subnet_id       = each.value
   security_groups = [aws_security_group.efs.id]
 }
 
@@ -280,8 +307,8 @@ resource "aws_efs_file_system_policy" "eb" {
         Effect    = "Allow"
         Principal = { AWS = aws_iam_role.eb_ec2.arn }
         # ClientRootAccess: the prebuild hook runs as root and creates the
-        # blobs (uid 10001) and letsencrypt (root, 0700) directories. Without
-        # it EFS squashes root to nfsnobody and the hook fails on chown.
+        # blobs directory (uid 10001). Without it EFS squashes root to
+        # nfsnobody and the hook fails on chown.
         Action   = ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite", "elasticfilesystem:ClientRootAccess"]
         Resource = aws_efs_file_system.eb.arn
       },
@@ -320,7 +347,7 @@ resource "aws_iam_role_policy_attachment" "eb_ec2_managed" {
 }
 
 data "aws_iam_policy_document" "eb_ec2" {
-  #checkov:skip=CKV_AWS_356:"*" only where AWS has no resource-level permissions (ECR auth token, DescribeAddresses, EB health read)
+  #checkov:skip=CKV_AWS_356:"*" only where AWS has no resource-level permissions (ECR auth token, EB health read)
   statement {
     sid       = "EcrAuth"
     actions   = ["ecr:GetAuthorizationToken"]
@@ -382,11 +409,6 @@ data "aws_iam_policy_document" "eb_ec2" {
       variable = "kms:ViaService"
       values   = ["ssm.${var.region}.amazonaws.com"]
     }
-  }
-  statement {
-    sid       = "FindOwnElasticIp"
-    actions   = ["ec2:DescribeAddresses"]
-    resources = ["*"]
   }
   statement {
     sid       = "DescribeEfsForTheMountHelper"
@@ -527,6 +549,38 @@ data "aws_iam_policy_document" "jenkins" {
       values   = [local.eb_env_name]
     }
   }
+  # HC-38, rolling deploy behind the ALB: EB adds a temporary batch to the
+  # group, takes instances out of the target group while it deploys to
+  # them, then shrinks the group again. Only on resources tagged with this
+  # environment. Check CloudTrail after the first rolling deploy and add
+  # only the action it names.
+  statement {
+    sid = "RollingDeployOnTheEnvironmentAsg"
+    actions = [
+      "autoscaling:SetDesiredCapacity",
+      "autoscaling:TerminateInstanceInAutoScalingGroup",
+      "autoscaling:UpdateAutoScalingGroup",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "autoscaling:ResourceTag/elasticbeanstalk:environment-name"
+      values   = [local.eb_env_name]
+    }
+  }
+  statement {
+    sid = "RollingDeployOnTheEnvironmentTargets"
+    actions = [
+      "elasticloadbalancing:DeregisterTargets",
+      "elasticloadbalancing:RegisterTargets",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/elasticbeanstalk:environment-name"
+      values   = [local.eb_env_name]
+    }
+  }
   # EB copies the bundle into its own regional bucket
   statement {
     sid = "EbStorageBucket"
@@ -627,15 +681,23 @@ resource "aws_elastic_beanstalk_environment" "staging" {
   # Jenkins deploys new versions; Terraform must not roll them back
   lifecycle {
     ignore_changes = [solution_stack_name, version_label]
+
+    precondition {
+      condition     = var.eb_max_instances >= var.eb_min_instances
+      error_message = "eb_max_instances must not be below eb_min_instances."
+    }
   }
 
   dynamic "setting" {
     for_each = {
       # ---- shape and placement
-      "aws:elasticbeanstalk:environment|EnvironmentType"       = "SingleInstance"
+      "aws:elasticbeanstalk:environment|EnvironmentType"       = "LoadBalanced"
+      "aws:elasticbeanstalk:environment|LoadBalancerType"      = "application"
       "aws:elasticbeanstalk:environment|ServiceRole"           = aws_iam_role.eb_service.arn
       "aws:ec2:vpc|VPCId"                                      = data.aws_vpc.default.id
-      "aws:ec2:vpc|Subnets"                                    = data.aws_subnet.app.id
+      "aws:ec2:vpc|Subnets"                                    = join(",", sort(data.aws_subnets.default.ids))
+      "aws:ec2:vpc|ELBSubnets"                                 = join(",", sort(data.aws_subnets.default.ids))
+      "aws:ec2:vpc|ELBScheme"                                  = "public"
       "aws:ec2:vpc|AssociatePublicIpAddress"                   = "true"
       "aws:ec2:instances|InstanceTypes"                        = var.eb_instance_type
       "aws:autoscaling:launchconfiguration|IamInstanceProfile" = aws_iam_instance_profile.eb_ec2.name
@@ -643,7 +705,37 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:autoscaling:launchconfiguration|DisableIMDSv1"      = "true"
       "aws:autoscaling:launchconfiguration|RootVolumeType"     = "gp3"
       "aws:autoscaling:launchconfiguration|RootVolumeSize"     = "20"
-      "aws:elasticbeanstalk:command|DeploymentPolicy"          = "AllAtOnce"
+
+      # ---- HC-38 load balancer: TLS ends here with the ACM certificate.
+      # Port 80 goes to nginx too, which redirects to HTTPS.
+      "aws:elbv2:loadbalancer|SecurityGroups"                                = aws_security_group.alb.id
+      "aws:elbv2:loadbalancer|ManagedSecurityGroup"                          = aws_security_group.alb.id
+      "aws:elbv2:listener:443|Protocol"                                      = "HTTPS"
+      "aws:elbv2:listener:443|SSLCertificateArns"                            = aws_acm_certificate_validation.site.certificate_arn
+      "aws:elbv2:listener:443|SSLPolicy"                                     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+      "aws:elasticbeanstalk:environment:process:default|Port"                = "80"
+      "aws:elasticbeanstalk:environment:process:default|Protocol"            = "HTTP"
+      "aws:elasticbeanstalk:environment:process:default|HealthCheckPath"     = "/healthz"
+      "aws:elasticbeanstalk:environment:process:default|MatcherHTTPCode"     = "200"
+      "aws:elasticbeanstalk:environment:process:default|DeregistrationDelay" = "20"
+
+      # ---- deploys without downtime: one extra instance first, then one
+      # instance at a time leaves the target group, updates and comes back
+      "aws:elasticbeanstalk:command|DeploymentPolicy"                   = "RollingWithAdditionalBatch"
+      "aws:elasticbeanstalk:command|BatchSizeType"                      = "Fixed"
+      "aws:elasticbeanstalk:command|BatchSize"                          = "1"
+      "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateEnabled" = "true"
+      "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateType"    = "Health"
+      "aws:autoscaling:updatepolicy:rollingupdate|MaxBatchSize"         = "1"
+
+      # ---- scale out on CPU between eb_min_instances and eb_max_instances
+      "aws:autoscaling:trigger|MeasureName"    = "CPUUtilization"
+      "aws:autoscaling:trigger|Statistic"      = "Average"
+      "aws:autoscaling:trigger|Unit"           = "Percent"
+      "aws:autoscaling:trigger|Period"         = "5"
+      "aws:autoscaling:trigger|BreachDuration" = "5"
+      "aws:autoscaling:trigger|UpperThreshold" = tostring(var.eb_scale_up_cpu)
+      "aws:autoscaling:trigger|LowerThreshold" = "20"
 
       # ---- health, logs, patching
       "aws:elasticbeanstalk:healthreporting:system|SystemType"         = "enhanced"
@@ -660,16 +752,16 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:elasticbeanstalk:application:environment|AWS_REGION"                = var.region
       "aws:elasticbeanstalk:application:environment|ECR_REGISTRY"              = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
       "aws:elasticbeanstalk:application:environment|EFS_ID"                    = aws_efs_file_system.eb.id
-      "aws:elasticbeanstalk:application:environment|ACME_EMAIL"                = var.eb_acme_email
       "aws:elasticbeanstalk:application:environment|ASPNETCORE_ENVIRONMENT"    = var.eb_aspnetcore_environment
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_CLIENT_ID"    = var.eb_oauth_client_id
+      "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_REDIRECT_URL" = "https://${local.site_host}/oauth2/callback"
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_GITHUB_ORG"   = var.eb_oauth_github_org
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_GITHUB_TEAM"  = var.eb_oauth_github_team
       "aws:elasticbeanstalk:application:environment|OAUTH2_PROXY_GITHUB_USERS" = join(",", var.eb_oauth_github_users)
 
       # ---- on/off by hand: eb_running = false scales the group to 0
-      "aws:autoscaling:asg|MinSize" = var.eb_running ? "1" : "0"
-      "aws:autoscaling:asg|MaxSize" = var.eb_running ? "1" : "0"
+      "aws:autoscaling:asg|MinSize" = var.eb_running ? tostring(var.eb_min_instances) : "0"
+      "aws:autoscaling:asg|MaxSize" = var.eb_running ? tostring(var.eb_max_instances) : "0"
 
       # ---- HC-26 schedule, in UTC (EB has no time zone setting):
       # 00:00 UTC = 02:00 Kyiv, 07:00 UTC = 09:00 Kyiv in winter time.
@@ -678,9 +770,9 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:autoscaling:scheduledaction|NightStop|MaxSize"            = "0"
       "aws:autoscaling:scheduledaction|NightStop|DesiredCapacity"    = "0"
       "aws:autoscaling:scheduledaction|NightStop|Recurrence"         = var.eb_stop_cron_utc
-      "aws:autoscaling:scheduledaction|MorningStart|MinSize"         = "1"
-      "aws:autoscaling:scheduledaction|MorningStart|MaxSize"         = "1"
-      "aws:autoscaling:scheduledaction|MorningStart|DesiredCapacity" = "1"
+      "aws:autoscaling:scheduledaction|MorningStart|MinSize"         = tostring(var.eb_min_instances)
+      "aws:autoscaling:scheduledaction|MorningStart|MaxSize"         = tostring(var.eb_max_instances)
+      "aws:autoscaling:scheduledaction|MorningStart|DesiredCapacity" = tostring(var.eb_min_instances)
       "aws:autoscaling:scheduledaction|MorningStart|Recurrence"      = var.eb_start_cron_utc
       # The provider cannot remove named EB settings (they stay in EB), so
       # the schedule is always declared and switched off with Suspend.

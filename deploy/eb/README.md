@@ -1,23 +1,30 @@
-# Staging on AWS Elastic Beanstalk (HC-35)
+# Staging on AWS Elastic Beanstalk (HC-35, HC-38)
 
-Replaces the edge VM (HC-31). One Elastic Beanstalk environment, single
-instance, Docker on Amazon Linux 2023:
+Replaces the edge VM (HC-31). One Elastic Beanstalk environment behind an
+Application Load Balancer, 2–4 instances in every AZ of the default VPC,
+Docker on Amazon Linux 2023:
 
 ```
-browser ──443──▶ EB instance (t3.small, EB's Elastic IP, <ip>.sslip.io)
-                  web          nginx: TLS, React client, HC-25 rewrite
-                   ├─▶ oauth2-proxy   GitHub sign-in (#36)
-                   └─▶ api            Streetcode API (/api, /swagger only)
-                                │ 1433, from the EB security group only
-                                ▼
-                 streetcode-dev VM: socat proxy → MS SQL 2022 (Docker) + Jenkins
+browser ──▶ Route 53: staging.<domain>  (zone delegated from the pp.ua registrar)
+   ──443──▶ Application Load Balancer   ACM certificate, TLS 1.2/1.3, 80 → nginx → 301
+   ──80───▶ EB instances, Auto Scaling 2..4 (t3.small, CPU > 60 % adds one)
+              web          nginx: React client, HC-25 rewrite, /healthz for the ALB
+               ├─▶ oauth2-proxy   GitHub sign-in (#36), session in the cookie
+               └─▶ api            Streetcode API (/api, /swagger only)
+                            │ 1433, from the EB security group only
+                            ▼
+             streetcode-dev VM: socat proxy → MS SQL 2022 (Docker) + Jenkins
 ```
+
+The single-instance version with Let's Encrypt on `<ip>.sslip.io` (HC-35)
+is kept on the branch `release/HC-35-eb-single-instance`.
 
 | Piece | Where | Why |
 |---|---|---|
 | Images | ECR `<prefix>-api`, `<prefix>-web` (immutable tags, scan on push) | Jenkins builds, EB pulls |
 | Bundles | S3 `<prefix>-eb-versions-<account>` (private, TLS only, 30 days) | one zip per build, pins image tags |
-| Uploads, TLS state | EFS One Zone, TLS + IAM mount | survive instance replacement |
+| Uploads | regional EFS, a mount target per AZ, TLS + IAM mount | shared by all instances, survive replacement |
+| Domain, TLS | Route 53 zone, ACM certificate on the ALB (`dns.tf`) | see [Domain and load balancer](#domain-and-load-balancer) |
 | Secrets | SSM Parameter Store `<ssm_prefix>/*` (SecureString) | EB injects them at boot, nothing in git or Terraform state |
 | On/off | `eb_running`, or a daily schedule with `eb_schedule_enabled` | see [Switching on and off](#switching-on-and-off) |
 
@@ -28,7 +35,6 @@ its own resource names, its own SSM path, its own OAuth App. The live stand
 (`deploy/terraform`, the edge VM) is only read through data sources; the
 one change to it is the 1433 rule below, and only with `live_sql_access`.
 
-No load balancer yet, see [Load balancer and domain](#load-balancer-and-domain).
 
 ## Files
 
@@ -37,10 +43,9 @@ No load balancer yet, see [Load balancer and domain](#load-balancer-and-domain).
 - `bundle/`: what EB runs: `docker-compose.yml` and platform hooks
   - `prebuild/00_imds.sh` blocks the instance metadata service for containers,
     `01_efs.sh` mounts EFS (remounts if root cannot write),
-    `02_ecr_login.sh` logs Docker in to ECR,
-    `03_tls.sh` frees port 80 and gets or reuses the Let's Encrypt certificate
+    `02_ecr_login.sh` logs Docker in to ECR
   - `predeploy/01_split_env.sh` gives each container only its own variables
-- `web/`: nginx + client image (the old edge nginx config, now with TLS)
+- `web/`: nginx + client image (the old edge nginx config; TLS ends on the ALB)
 - `package.sh`: builds the bundle zip with pinned image references
 - `jenkins-deploy.sh`: push to ECR, upload the bundle, update the environment
 - `ssm-seed.sh`: creates the four SSM parameters
@@ -65,7 +70,7 @@ cd deploy/eb/terraform
 cp terraform.tfvars.example terraform.tfvars   # git-ignored
 ```
 
-Set `admin_cidr` (your IP, `/32`), `eb_acme_email`, `eb_oauth_client_id`,
+Set `admin_cidr` (your IP, `/32`), `domain_name`, `eb_oauth_client_id`,
 `live_sql_access = true`, and for the test copy `eb_schedule_enabled = false`.
 Home IPs change: when the site stops loading, compare `admin_cidr` with
 `curl -s https://checkip.amazonaws.com` and re-apply.
@@ -89,6 +94,10 @@ the same prefix, then map it in `terraform.tfvars`, e.g.
 cd deploy/eb/terraform
 export AWS_PROFILE=streetcode
 terraform init
+# 1) the hosted zone alone, then delegate it (see Domain and load balancer)
+terraform apply -target=aws_route53_zone.site
+terraform output route53_name_servers
+# 2) everything else; waits until ACM sees the validation record
 terraform plan -out eb.plan   # additions only, plus the 1433 rule on streetcode-app
 terraform apply eb.plan
 terraform output eb_site_url
@@ -171,8 +180,10 @@ build runs, or the stage waits for an environment without instances.
 | Variable | Effect |
 |---|---|
 | `eb_running = false` | the group goes to 0 instances (EB health turns Grey) |
-| `eb_running = true` | one instance; EB Green in about 1.5 minutes |
-| `eb_schedule_enabled = true` | 0 instances at `eb_stop_cron_utc`, 1 at `eb_start_cron_utc` (UTC) |
+| `eb_running = true` | `eb_min_instances` (2) up to `eb_max_instances` (4) |
+| `eb_schedule_enabled = true` | 0 instances at `eb_stop_cron_utc`, `eb_min_instances` at `eb_start_cron_utc` (UTC) |
+
+The ALB keeps running (and billing) while the group is at 0.
 
 ```bash
 cd deploy/eb/terraform
@@ -195,10 +206,10 @@ aws elasticbeanstalk describe-configuration-settings --application-name streetco
 Cron is UTC. After 28.03.2027 (summer time) 00:00/07:00 UTC become
 03:00/10:00 Kyiv unless the cron variables change.
 
-What survives a stop and start (checked 15.12.2026, 0 → 1 by hand): the
-Elastic IP re-attaches to the new instance, the certificate is reused from
-EFS (same serial, no new issue), files on EFS keep content and owner 10001,
-the API reconnects to MS SQL.
+What survives a stop and start (checked 15.12.2026 on the single instance,
+0 → 1 by hand): files on EFS keep content and owner 10001, the API
+reconnects to MS SQL. Behind the ALB the address and the certificate do
+not depend on the instances at all.
 
 ## Operations
 
@@ -207,9 +218,12 @@ the API reconnects to MS SQL.
 - **Secret change:** rerun `ssm-seed.sh` (or `put-parameter` one value), then
   `update-environment` with the current version label: EB reads secrets only
   when it deploys.
-- **Certificate:** renewed on deploy or instance start when fewer than 30
-  days remain. If Let's Encrypt fails, the hook serves a 7-day self-signed
-  one and says so in the deploy log.
+- **Certificate:** ACM renews it by itself while the validation CNAME stays
+  in the zone.
+- **Deploys:** `RollingWithAdditionalBatch`, batch of 1: EB starts one extra
+  instance, then takes one instance at a time out of the target group,
+  deploys and puts it back. The site stays up; a deploy takes longer
+  (Jenkins waits up to 25 minutes, the pipeline timeout is 45).
 
 ## Troubleshooting (seen on the first rollout)
 
@@ -217,7 +231,7 @@ the API reconnects to MS SQL.
 |---|---|---|
 | `apply` fails: invalid security group rule description | EC2 rejects apostrophes | plain ASCII descriptions |
 | hook `01_efs.sh`: `cannot change owner /mnt/efs/blobs` | EFS policy without `ClientRootAccess` squashes root | `ClientRootAccess` in the file system policy; the hook remounts if root cannot write |
-| self-signed certificate on the first deploy | the EB sample app held port 80 during the ACME challenge | `03_tls.sh` stops whatever publishes port 80 first |
+| self-signed certificate on the first deploy (HC-35) | the EB sample app held port 80 during the ACME challenge | gone with HC-38: TLS on the ALB |
 | API: `No route to host` to 1433 | firewalld on `streetcode-dev` | rich rule for the VPC in `eb_sql_proxy` |
 | Trivy gate fails on the web image | CVEs in the stable nginx line | nginx mainline + `apk upgrade` |
 | site hangs, nothing in nginx logs | your public IP changed | update `admin_cidr`, apply |
@@ -225,38 +239,54 @@ the API reconnects to MS SQL.
 | EB event: `not authorized to perform: s3:GetObjectAcl` / `s3:GetBucketPolicy` / `s3:DeleteObject` | `UpdateEnvironment` works on the bundle and on EB's storage bucket with the caller's rights; an admin profile hides it | the Jenkins role has these actions on the two buckets only; add the next one EB names, not the EB admin policy |
 | `apt-get upgrade` in the API image: `404 Not Found` | Debian 11 moved to `archive.debian.org` | the API `Dockerfile` uses the archive over HTTPS |
 
-## Load balancer and domain
+## Domain and load balancer
 
-The HC-35 card plans an ALB in front of EB. It needs a certificate, and
-neither ACM nor Let's Encrypt issues one for `*.elb.amazonaws.com` or
-`sslip.io`, so it waits for a domain. The course account cannot buy one
-(Route 53 Domains: `Free Tier accounts are not supported`), but hosted zones
-and ACM work. Plan once a domain exists:
+HC-38. ACM and Let's Encrypt issue nothing for `*.elb.amazonaws.com` or
+`sslip.io`, and the course account cannot buy a domain (Route 53 Domains:
+`Free Tier accounts are not supported`). Hosted zones and ACM work, so the
+domain comes from a `.pp.ua` registrar and its DNS lives in Route 53.
 
-1. Delegate `staging.<domain>` to a Route 53 hosted zone (4 NS records at the registrar).
-2. Terraform: ACM certificate with DNS validation, `EnvironmentType = LoadBalanced`,
-   HTTPS listener and 80 → 443 redirect, `admin_cidr` on the ALB security group,
-   instances open to the ALB only, a health check path in nginx that skips
-   oauth2-proxy (there is none yet: today every path but the sign-in goes
-   through it, and the ALB would see a 302).
-3. `OAUTH2_PROXY_REDIRECT_URL = https://staging.<domain>/oauth2/callback`;
-   nginx passes `X-Forwarded-Proto`. Sessions live in the cookie and every
-   instance has the same cookie secret, so no Redis or sticky sessions.
-4. Drop certbot (`03_tls.sh`, `letsencrypt` on EFS) and the Elastic IP.
-5. Update the OAuth App homepage and callback (same app, same secret).
+1. Register `<name>.pp.ua` (e.g. at nic.ua: free, confirmed by SMS, active
+   within a few hours) and set `domain_name` in `terraform.tfvars`.
+2. `terraform apply -target=aws_route53_zone.site`, then put the four
+   `route53_name_servers` at the registrar as the domain's NS records.
+   Check: `dig +short NS <name>.pp.ua` shows the AWS servers.
+3. `terraform apply`. `aws_acm_certificate_validation` waits (up to 30
+   minutes) until ACM sees its CNAME, then EB switches to `LoadBalanced`:
+   ALB in every default subnet, HTTPS listener with the certificate,
+   `/healthz` health check, instances open to the ALB only.
+4. GitHub OAuth App: homepage `https://staging.<domain>`, callback
+   `https://staging.<domain>/oauth2/callback` (same app, same secret;
+   `OAUTH2_PROXY_REDIRECT_URL` is set by Terraform).
+5. Deploy once from Jenkins: the bundle no longer has the TLS hook, and
+   nginx listens on plain HTTP behind the ALB.
 
-The ALB costs about $18–20 a month and runs around the clock, even when the
-instances are at 0.
+Moving from the single-instance stack replaces the One Zone EFS with a
+regional one (several AZs). The test uploads on the old file system are
+not copied; copy them over SSM first if they matter.
+
+Several instances need nothing shared beyond EFS and SSM: oauth2-proxy
+keeps the session in the cookie and every instance has the same cookie
+secret, so there are no sticky sessions and no Redis. Hangfire keeps its
+queue in MS SQL with distributed locks, so a job runs on one instance only.
+
+Back to one instance: `terraform apply` from the branch
+`release/HC-35-eb-single-instance`.
 
 ## Cost (eu-north-1, approximate)
 
 | Item | Per month |
 |---|---|
-| t3.small, per hour it runs | ~$0.022 (~$16 around the clock) |
-| Elastic IP (also billed while the env is off) | ~$3.6 |
-| gp3 20 GB root disk (only while an instance exists) | ~$1.7 |
-| EFS One Zone, < 1 GB | < $0.2 |
+| t3.small, per instance and hour it runs | ~$0.022 (~$16 around the clock) |
+| Application Load Balancer (around the clock, also with 0 instances) | ~$18–20 |
+| second t3.small (`eb_min_instances = 2`) | ~$16 more around the clock |
+| Route 53 hosted zone | $0.50 |
+| ACM public certificate | free |
+| gp3 20 GB root disk, per instance (only while it exists) | ~$1.7 |
+| EFS regional, < 1 GB | < $0.4 |
 | ECR (15 images per repo), S3 bundles, CloudWatch logs 7 days | ~$1–2 |
 
-The edge VM (t3.small + 40 GB disk) goes away when the live stand moves, so
-staging costs about the same as before or less. EB itself is free.
+Two instances and the ALB around the clock: about $55 a month; with the
+nightly schedule (7 hours off) about $45. The single-instance stack cost
+about $22. The edge VM (t3.small + 40 GB disk, ~$20) goes away when the
+live stand moves. EB itself is free.

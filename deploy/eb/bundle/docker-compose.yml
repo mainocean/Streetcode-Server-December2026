@@ -11,12 +11,9 @@ services:
   web:
     image: __WEB_IMAGE__
     depends_on: [api, oauth2-proxy]
+    # HC-38: plain HTTP for the load balancer; TLS ends on the ALB
     ports:
       - "80:8080"
-      - "443:8443"
-    volumes:
-      # Certificate copied by the prebuild hook (owned by the nginx uid)
-      - /opt/streetcode/tls:/etc/nginx/tls:ro
     read_only: true
     tmpfs:
       - /tmp
@@ -37,7 +34,10 @@ services:
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
       OAUTH2_PROXY_COOKIE_NAME: _streetcode_staging
-      # HTTPS now terminates in nginx, so the cookie can be Secure
+      # Browsers only see HTTPS (ALB), so the cookie stays Secure. The
+      # session lives in the cookie and every instance has the same cookie
+      # secret (SSM): no sticky sessions or Redis behind the ALB.
+      # OAUTH2_PROXY_REDIRECT_URL comes from Terraform (staging.<domain>).
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_COOKIE_SAMESITE: lax
       OAUTH2_PROXY_COOKIE_EXPIRE: 24h

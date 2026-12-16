@@ -1,11 +1,16 @@
-output "eb_public_ip" {
-  description = "Elastic IP that EB gave the single instance (kept while the environment exists)"
-  value       = aws_elastic_beanstalk_environment.staging.endpoint_url
-}
-
 output "eb_site_url" {
   description = "Site address; register <this>/oauth2/callback in the GitHub OAuth App"
-  value       = "https://${replace(aws_elastic_beanstalk_environment.staging.endpoint_url, ".", "-")}.sslip.io"
+  value       = "https://${local.site_host}"
+}
+
+output "route53_name_servers" {
+  description = "Put these four NS records for domain_name at the registrar (nic.ua), then apply the rest"
+  value       = aws_route53_zone.site.name_servers
+}
+
+output "eb_load_balancer_dns" {
+  description = "The ALB behind staging.<domain>; answers only with the certificate for that name"
+  value       = data.aws_lb.eb.dns_name
 }
 
 output "eb_ecr_repositories" {

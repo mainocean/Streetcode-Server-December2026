@@ -1,7 +1,8 @@
 #!/bin/bash
-# HC-35: mount the EFS file system that keeps uploads and the TLS
-# certificate across instance replacements. TLS in transit, IAM auth
-# (the file system policy allows only the EB instance role).
+# HC-35/HC-38: mount the EFS file system that keeps uploads across
+# instance replacements and shares them between the instances behind the
+# ALB. TLS in transit, IAM auth (the file system policy allows only the EB
+# instance role).
 set -euo pipefail
 
 EFS_ID=$(/opt/elasticbeanstalk/bin/get-config environment -k EFS_ID)
@@ -35,6 +36,5 @@ if ! { touch "$probe" && rm -f "$probe"; } 2>/dev/null; then
   touch "$probe" && rm -f "$probe"
 fi
 
-# API container runs as 10001 (Dockerfile); certbot state stays root-only
+# API container runs as 10001 (Dockerfile)
 install -d -o 10001 -g 10001 -m 0750 "$MNT/blobs"
-install -d -o root -g root -m 0700 "$MNT/letsencrypt"

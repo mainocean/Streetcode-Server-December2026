@@ -53,7 +53,7 @@ variable "live_sql_access" {
 }
 
 variable "admin_cidr" {
-  description = "Your public IP as /32: the default source allowed on 443"
+  description = "Your public IP as /32: the default source allowed on the load balancer (80 and 443)"
   type        = string
 
   validation {
@@ -63,7 +63,7 @@ variable "admin_cidr" {
 }
 
 variable "http_cidr" {
-  description = "Who may open the site on 443 (oauth2-proxy still asks for a GitHub sign-in). Defaults to admin_cidr"
+  description = "Who may open the site through the load balancer (oauth2-proxy still asks for a GitHub sign-in). Defaults to admin_cidr"
   type        = string
   default     = null
 }
@@ -78,16 +78,6 @@ variable "eb_aspnetcore_environment" {
   description = "Same as the API VM stack: Local turns on Swagger and skips the Hangfire downloads"
   type        = string
   default     = "Local"
-}
-
-variable "eb_acme_email" {
-  description = "Let's Encrypt account e-mail (expiry notices). Set it in terraform.tfvars"
-  type        = string
-
-  validation {
-    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.eb_acme_email))
-    error_message = "eb_acme_email must be an e-mail address."
-  }
 }
 
 variable "eb_oauth_client_id" {
@@ -138,7 +128,7 @@ variable "eb_schedule_enabled" {
 }
 
 variable "eb_running" {
-  description = "One instance (true) or none (false). With the schedule on, the next scheduled action overrides it"
+  description = "Instances between eb_min_instances and eb_max_instances (true) or none (false). With the schedule on, the next scheduled action overrides it"
   type        = bool
   default     = true
 }
@@ -147,4 +137,47 @@ variable "jenkins_on_live_vm" {
   description = "Put the Jenkins instance profile on the live API VM (app_instance_name) so the Jenkinsfile can deploy to EB. False takes it off again"
   type        = bool
   default     = false
+}
+
+# ------------------------------------------------- HC-38: domain and ALB ---
+
+variable "domain_name" {
+  description = "Domain delegated to Route 53, e.g. streetcode-staging.pp.ua. Its NS records go to the registrar (output route53_name_servers)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "domain_name must be a lower-case domain, e.g. streetcode-staging.pp.ua."
+  }
+}
+
+variable "site_subdomain" {
+  description = "Host of the site under domain_name: staging -> staging.<domain_name>"
+  type        = string
+  default     = "staging"
+}
+
+variable "eb_min_instances" {
+  description = "Instances behind the ALB at least: 2 keeps the site up while one is replaced or deployed"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.eb_min_instances >= 1
+    error_message = "eb_min_instances must be at least 1."
+  }
+}
+
+variable "eb_max_instances" {
+  description = "Upper limit for scaling out on CPU"
+  type        = number
+  default     = 4
+  # Not below eb_min_instances: checked by a precondition on the environment
+  # (Terraform 1.7 cannot compare two variables in a validation block)
+}
+
+variable "eb_scale_up_cpu" {
+  description = "Average CPU, percent, over 5 minutes that adds an instance (below 20 percent one is removed)"
+  type        = number
+  default     = 60
 }

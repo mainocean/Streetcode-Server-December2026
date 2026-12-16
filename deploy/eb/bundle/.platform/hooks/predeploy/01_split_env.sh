@@ -1,7 +1,7 @@
 #!/bin/bash
 # HC-35: EB writes every environment property and secret into one .env.
 # Give each container only its own: STREETCODE_*/ASPNETCORE_* to the API,
-# OAUTH2_PROXY_* to oauth2-proxy. Host settings (EFS_ID, ACME_EMAIL, ...)
+# OAUTH2_PROXY_* to oauth2-proxy. Host settings (EFS_ID, AWS_REGION, ...)
 # stay with the hooks. Empty values are dropped.
 set -euo pipefail
 cd /var/app/staging
