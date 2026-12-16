@@ -689,7 +689,7 @@ resource "aws_elastic_beanstalk_environment" "staging" {
   }
 
   dynamic "setting" {
-    for_each = {
+    for_each = merge({
       # ---- shape and placement
       "aws:elasticbeanstalk:environment|EnvironmentType"       = "LoadBalanced"
       "aws:elasticbeanstalk:environment|LoadBalancerType"      = "application"
@@ -721,12 +721,9 @@ resource "aws_elastic_beanstalk_environment" "staging" {
 
       # ---- deploys without downtime: one extra instance first, then one
       # instance at a time leaves the target group, updates and comes back
-      "aws:elasticbeanstalk:command|DeploymentPolicy"                   = "RollingWithAdditionalBatch"
-      "aws:elasticbeanstalk:command|BatchSizeType"                      = "Fixed"
-      "aws:elasticbeanstalk:command|BatchSize"                          = "1"
-      "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateEnabled" = "true"
-      "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateType"    = "Health"
-      "aws:autoscaling:updatepolicy:rollingupdate|MaxBatchSize"         = "1"
+      "aws:elasticbeanstalk:command|DeploymentPolicy" = "RollingWithAdditionalBatch"
+      "aws:elasticbeanstalk:command|BatchSizeType"    = "Fixed"
+      "aws:elasticbeanstalk:command|BatchSize"        = "1"
 
       # ---- scale out on CPU between eb_min_instances and eb_max_instances
       "aws:autoscaling:trigger|MeasureName"    = "CPUUtilization"
@@ -778,7 +775,17 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       # the schedule is always declared and switched off with Suspend.
       "aws:autoscaling:scheduledaction|NightStop|Suspend"    = var.eb_schedule_enabled ? "false" : "true"
       "aws:autoscaling:scheduledaction|MorningStart|Suspend" = var.eb_schedule_enabled ? "false" : "true"
-    }
+      },
+      # Rolling updates of the launch configuration need instances to roll
+      # through: EB rejects them when the group maximum is 0 (MinInstancesInService
+      # 0 must be below MaxSize 0). With eb_running = false they are off.
+      var.eb_running ? {
+        "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateEnabled" = "true"
+        "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateType"    = "Health"
+        "aws:autoscaling:updatepolicy:rollingupdate|MaxBatchSize"         = "1"
+        } : {
+        "aws:autoscaling:updatepolicy:rollingupdate|RollingUpdateEnabled" = "false"
+    })
     content {
       namespace = split("|", setting.key)[0]
       # Scheduled actions carry a resource name: namespace|resource|option
