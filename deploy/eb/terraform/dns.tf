@@ -1,8 +1,8 @@
 # HC-38: domain for the load balancer.
 #
 #   brewly.online (Cloudflare DNS)
-#     streetcode      4 x NS --> Route 53 hosted zone streetcode.brewly.online
-#       staging       alias A -> the EB Application Load Balancer
+#     streetcodelab   4 x NS --> Route 53 hosted zone streetcodelab.brewly.online
+#       (zone apex)   alias A -> the EB Application Load Balancer
 #       _<token>...   CNAME for the ACM DNS validation
 #
 # Only the subdomain is delegated: the parent domain, its registrar
@@ -14,7 +14,9 @@
 # and the ALB listener cannot use a certificate that is not issued yet.
 
 locals {
-  site_host = "${var.site_subdomain}.${var.domain_name}"
+  # Empty site_subdomain: the site is the zone apex (an alias A record
+  # works there, a CNAME would not)
+  site_host = var.site_subdomain == "" ? var.domain_name : "${var.site_subdomain}.${var.domain_name}"
 }
 
 resource "aws_route53_zone" "site" {

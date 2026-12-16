@@ -5,7 +5,7 @@ Application Load Balancer, 2–4 instances in every AZ of the default VPC,
 Docker on Amazon Linux 2023:
 
 ```
-browser ──▶ Route 53: staging.streetcode.brewly.online  (zone delegated from Cloudflare)
+browser ──▶ Route 53: streetcodelab.brewly.online  (zone delegated from Cloudflare)
    ──443──▶ Application Load Balancer   ACM certificate, TLS 1.2/1.3, 80 → nginx → 301
    ──80───▶ EB instances, Auto Scaling 2..4 (t3.small, CPU > 60 % adds one)
               web          nginx: React client, HC-25 rewrite, /healthz for the ALB
@@ -245,21 +245,21 @@ HC-38. ACM and Let's Encrypt issue nothing for `*.elb.amazonaws.com` or
 `sslip.io`, and the course account cannot buy a domain (Route 53 Domains:
 `Free Tier accounts are not supported`). Hosted zones and ACM work, so one
 subdomain of an existing domain is delegated to Route 53:
-`streetcode.brewly.online` (registrar Namecheap, DNS on Cloudflare). The
+`streetcodelab.brewly.online` (registrar Namecheap, DNS on Cloudflare). The
 parent domain and its other records do not change. The domain is paid
 until 30.05.2027, past the end of the course (22.01.2027).
 
-1. Set `domain_name = "streetcode.brewly.online"` in `terraform.tfvars`.
+1. Set `domain_name = "streetcodelab.brewly.online"` in `terraform.tfvars`.
 2. `terraform apply -target=aws_route53_zone.site`, then in Cloudflare
    (brewly.online → DNS → Records) add four records: type `NS`, name
-   `streetcode`, content one of `route53_name_servers` each.
-   Check: `dig +short NS streetcode.brewly.online` shows the AWS servers.
+   `streetcodelab`, content one of `route53_name_servers` each.
+   Check: `dig +short NS streetcodelab.brewly.online` shows the AWS servers.
 3. `terraform apply`. `aws_acm_certificate_validation` waits (up to 30
    minutes) until ACM sees its CNAME, then EB switches to `LoadBalanced`:
    ALB in every default subnet, HTTPS listener with the certificate,
    `/healthz` health check, instances open to the ALB only.
-4. GitHub OAuth App: homepage `https://staging.streetcode.brewly.online`,
-   callback `https://staging.streetcode.brewly.online/oauth2/callback`
+4. GitHub OAuth App: homepage `https://streetcodelab.brewly.online`,
+   callback `https://streetcodelab.brewly.online/oauth2/callback`
    (same app, same secret; `OAUTH2_PROXY_REDIRECT_URL` is set by Terraform).
 5. Deploy once from Jenkins: the bundle no longer has the TLS hook, and
    nginx listens on plain HTTP behind the ALB.
@@ -285,7 +285,7 @@ Back to one instance: `terraform apply` from the branch
 | t3.small, per instance and hour it runs | ~$0.022 (~$16 around the clock) |
 | Application Load Balancer (around the clock, also with 0 instances) | ~$18–20 |
 | second t3.small (`eb_min_instances = 2`) | ~$16 more around the clock |
-| Route 53 hosted zone (`streetcode.brewly.online`) | $0.50 |
+| Route 53 hosted zone (`streetcodelab.brewly.online`) | $0.50 |
 | ACM public certificate | free |
 | gp3 20 GB root disk, per instance (only while it exists) | ~$1.7 |
 | EFS regional, < 1 GB | < $0.4 |

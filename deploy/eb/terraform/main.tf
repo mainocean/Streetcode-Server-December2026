@@ -1,6 +1,6 @@
 # HC-35 + HC-38: staging on AWS Elastic Beanstalk behind a load balancer.
 #
-#   internet -> Route 53: staging.<domain> (dns.tf)
+#   internet -> Route 53: streetcodelab.brewly.online (dns.tf)
 #            -> Application Load Balancer, TLS with an ACM certificate,
 #               in every AZ of the default VPC
 #            -> EB instances, eb_min_instances..eb_max_instances (Docker on AL2023)

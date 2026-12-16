@@ -9,7 +9,7 @@ output "route53_name_servers" {
 }
 
 output "eb_load_balancer_dns" {
-  description = "The ALB behind staging.<domain>; answers only with the certificate for that name"
+  description = "The ALB behind the site address; answers only with the certificate for that name"
   value       = data.aws_lb.eb.dns_name
 }
 
