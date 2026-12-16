@@ -29,4 +29,4 @@ COPY --from=build --chown=root:root /src/dist /usr/share/nginx/html
 COPY --from=build --chown=root:root /tmp/client-commit /usr/share/nginx/client-commit
 # nginx-unprivileged already runs as 101; say it so scanners and readers see it
 USER 101
-EXPOSE 8080 8443
+EXPOSE 8080

@@ -66,7 +66,20 @@ aws elasticbeanstalk create-application-version \
 echo "== deploy $TAG to $EB_ENV"
 aws elasticbeanstalk update-environment \
   --environment-name "$EB_ENV" --version-label "$TAG" >/dev/null
-aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV"
+# HC-38: a rolling deploy behind the ALB (extra batch, then one instance at
+# a time) takes longer than the CLI waiter allows (20 x 20 s), so poll for
+# up to 25 minutes until EB is Ready again. The first pause lets EB leave
+# Ready, otherwise the loop could stop before the update even starts.
+sleep 30
+for i in $(seq 1 75); do
+  status=$(aws elasticbeanstalk describe-environments \
+    --environment-names "$EB_ENV" \
+    --query 'Environments[0].Status' --output text)
+  [[ "$status" = "Ready" ]] && break
+  echo "EB $EB_ENV: $status ($i/75)"
+  sleep 20
+done
+[[ "$status" = "Ready" ]] || { echo "EB $EB_ENV still $status after 25 minutes" >&2; exit 1; }
 
 read -r version health < <(aws elasticbeanstalk describe-environments \
   --environment-names "$EB_ENV" \
