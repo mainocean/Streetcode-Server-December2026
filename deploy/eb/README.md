@@ -231,6 +231,7 @@ not depend on the instances at all.
 |---|---|---|
 | `apply` fails: invalid security group rule description | EC2 rejects apostrophes | plain ASCII descriptions |
 | hook `01_efs.sh`: `cannot change owner /mnt/efs/blobs` | EFS policy without `ClientRootAccess` squashes root | `ClientRootAccess` in the file system policy; the hook remounts if root cannot write |
+| `ConfigurationValidationException: LoadBalancer type option cannot be changed` (HC-38) | an environment created as SingleInstance cannot get an ALB in place | recreate it: `terraform apply -replace=aws_elastic_beanstalk_environment.staging` |
 | self-signed certificate on the first deploy (HC-35) | the EB sample app held port 80 during the ACME challenge | gone with HC-38: TLS on the ALB |
 | API: `No route to host` to 1433 | firewalld on `streetcode-dev` | rich rule for the VPC in `eb_sql_proxy` |
 | Trivy gate fails on the web image | CVEs in the stable nginx line | nginx mainline + `apk upgrade` |
@@ -254,10 +255,18 @@ until 30.05.2027, past the end of the course (22.01.2027).
    (brewly.online → DNS → Records) add four records: type `NS`, name
    `streetcodelab`, content one of `route53_name_servers` each.
    Check: `dig +short NS streetcodelab.brewly.online` shows the AWS servers.
-3. `terraform apply`. `aws_acm_certificate_validation` waits (up to 30
-   minutes) until ACM sees its CNAME, then EB switches to `LoadBalanced`:
-   ALB in every default subnet, HTTPS listener with the certificate,
-   `/healthz` health check, instances open to the ALB only.
+3. `terraform apply -var eb_running=false`. `aws_acm_certificate_validation`
+   waits (up to 30 minutes) until ACM sees its CNAME. Coming from the
+   single-instance stack, EB then refuses the switch
+   (`LoadBalancer type option cannot be changed`): the load balancer type
+   is fixed when an environment is created. Recreate it under the same
+   name (about 15 minutes; the application versions stay):
+   `terraform apply -var eb_running=false -replace=aws_elastic_beanstalk_environment.staging`.
+   The new environment has an ALB in every default subnet, an HTTPS
+   listener with the certificate, the `/healthz` health check, and
+   instances open to the ALB only. Instances stay at 0 until a bundle
+   without the old TLS hook exists (step 5): the HC-35 bundle looks for an
+   Elastic IP and fails behind an ALB.
 4. GitHub OAuth App: homepage `https://streetcodelab.brewly.online`,
    callback `https://streetcodelab.brewly.online/oauth2/callback`
    (same app, same secret; `OAUTH2_PROXY_REDIRECT_URL` is set by Terraform).
@@ -275,8 +284,9 @@ keeps the session in the cookie and every instance has the same cookie
 secret, so there are no sticky sessions and no Redis. Hangfire keeps its
 queue in MS SQL with distributed locks, so a job runs on one instance only.
 
-Back to one instance: `terraform apply` from the branch
-`release/HC-35-eb-single-instance`.
+Back to one instance: `terraform apply -replace=aws_elastic_beanstalk_environment.staging`
+from the branch `release/HC-35-eb-single-instance` (the type cannot change
+in place in this direction either).
 
 ## Cost (eu-north-1, approximate)
 
