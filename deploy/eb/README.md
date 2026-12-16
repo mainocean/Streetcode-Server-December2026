@@ -232,6 +232,7 @@ not depend on the instances at all.
 | `apply` fails: invalid security group rule description | EC2 rejects apostrophes | plain ASCII descriptions |
 | hook `01_efs.sh`: `cannot change owner /mnt/efs/blobs` | EFS policy without `ClientRootAccess` squashes root | `ClientRootAccess` in the file system policy; the hook remounts if root cannot write |
 | `Invalid option value: '0.0' (... 'MinInstancesInService')` on create (HC-38) | rolling updates need MinInstancesInService below MaxSize, and `eb_running = false` makes MaxSize 0 | rolling updates are on only with `eb_running = true` |
+| Jenkins deploy: `not authorized to perform: logs:CreateLogGroup` on a new environment (HC-38) | the first deploy creates the streamed log groups with the caller's rights; an admin did it on the old environment | the Jenkins role may create log groups and set retention under `/aws/elasticbeanstalk/<env>/` only |
 | `ConfigurationValidationException: LoadBalancer type option cannot be changed` (HC-38) | an environment created as SingleInstance cannot get an ALB in place | recreate it: `terraform apply -replace=aws_elastic_beanstalk_environment.staging` |
 | self-signed certificate on the first deploy (HC-35) | the EB sample app held port 80 during the ACME challenge | gone with HC-38: TLS on the ALB |
 | API: `No route to host` to 1433 | firewalld on `streetcode-dev` | rich rule for the VPC in `eb_sql_proxy` |

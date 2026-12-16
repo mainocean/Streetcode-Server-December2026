@@ -581,6 +581,17 @@ data "aws_iam_policy_document" "jenkins" {
       values   = [local.eb_env_name]
     }
   }
+  # The first deploy to a new environment creates the CloudWatch log
+  # groups for the streamed logs (nginx, docker, hooks) with the caller's
+  # rights and sets their retention. Only this environment's groups.
+  statement {
+    sid = "EbLogGroupsOfTheEnvironment"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:PutRetentionPolicy",
+    ]
+    resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/elasticbeanstalk/${local.eb_env_name}/*"]
+  }
   # EB copies the bundle into its own regional bucket
   statement {
     sid = "EbStorageBucket"
