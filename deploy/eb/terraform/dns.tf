@@ -1,12 +1,16 @@
 # HC-38: domain for the load balancer.
 #
-#   registrar (pp.ua) --NS--> Route 53 hosted zone
-#     staging.<domain>        alias A -> the EB Application Load Balancer
-#     _<token>.staging...     CNAME for the ACM DNS validation
+#   brewly.online (Cloudflare DNS)
+#     streetcode      4 x NS --> Route 53 hosted zone streetcode.brewly.online
+#       staging       alias A -> the EB Application Load Balancer
+#       _<token>...   CNAME for the ACM DNS validation
 #
-# Order on a new domain (deploy/eb/README.md, "Domain and load balancer"):
-# create the zone first (-target), put its four NS records at the registrar,
-# then apply the rest. The certificate validation waits for the delegation,
+# Only the subdomain is delegated: the parent domain, its registrar
+# (Namecheap) and its Cloudflare records stay as they are.
+#
+# Order (deploy/eb/README.md, "Domain and load balancer"): create the zone
+# first (-target), add its four NS records in Cloudflare, then apply the
+# rest. The certificate validation waits for the delegation,
 # and the ALB listener cannot use a certificate that is not issued yet.
 
 locals {
@@ -14,10 +18,10 @@ locals {
 }
 
 resource "aws_route53_zone" "site" {
-  #checkov:skip=CKV2_AWS_38:DNSSEC needs the registrar to accept DS records; pp.ua registrars differ, decide separately
+  #checkov:skip=CKV2_AWS_38:DNSSEC for the subzone needs a DS record in Cloudflare and a KMS key; decide separately
   #checkov:skip=CKV2_AWS_39:query logging to CloudWatch costs money and nobody reads it for staging
   name    = var.domain_name
-  comment = "Streetcode staging (HC-38), delegated from the registrar"
+  comment = "Streetcode staging (HC-38), delegated from the parent zone"
 }
 
 resource "aws_acm_certificate" "site" {

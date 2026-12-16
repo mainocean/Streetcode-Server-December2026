@@ -142,12 +142,12 @@ variable "jenkins_on_live_vm" {
 # ------------------------------------------------- HC-38: domain and ALB ---
 
 variable "domain_name" {
-  description = "Domain delegated to Route 53, e.g. streetcode-staging.pp.ua. Its NS records go to the registrar (output route53_name_servers)"
+  description = "Zone delegated to Route 53, e.g. streetcode.brewly.online (a subdomain of a domain whose DNS is elsewhere). Its NS records go to the parent zone (output route53_name_servers)"
   type        = string
 
   validation {
     condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.domain_name))
-    error_message = "domain_name must be a lower-case domain, e.g. streetcode-staging.pp.ua."
+    error_message = "domain_name must be a lower-case domain, e.g. streetcode.brewly.online."
   }
 }
 

@@ -1,8 +1,9 @@
 # Copy to terraform.tfvars (git-ignored). See deploy/eb/README.md.
 admin_cidr         = "203.0.113.10/32"
 eb_oauth_client_id = "<GitHub OAuth App client ID>"
-# HC-38: the site becomes https://staging.<domain_name> behind the ALB
-domain_name        = "streetcode-staging.pp.ua"
+# HC-38: Route 53 zone delegated from Cloudflare (brewly.online);
+# the site becomes https://staging.<domain_name> behind the ALB
+domain_name        = "streetcode.brewly.online"
 
 # Test copy by default; keep it unless you are moving the live stand
 # name_prefix = "streetcode-test"

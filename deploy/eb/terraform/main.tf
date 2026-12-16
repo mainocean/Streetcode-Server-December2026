@@ -173,7 +173,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_eb" {
 
 resource "aws_security_group" "eb" {
   #checkov:skip=CKV2_AWS_5:attached through the EB setting aws:autoscaling:launchconfiguration SecurityGroups
-  name        = "${var.name_prefix}-eb"
+  name = "${var.name_prefix}-eb"
   # The description is the HC-35 one on purpose: changing it replaces the
   # group, which the running environment and the SQL rule on the live VM use
   description = "Streetcode EB instance: HTTPS for the team, HTTP for ACME and the redirect"

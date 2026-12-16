@@ -4,7 +4,7 @@ output "eb_site_url" {
 }
 
 output "route53_name_servers" {
-  description = "Put these four NS records for domain_name at the registrar (nic.ua), then apply the rest"
+  description = "Add these four NS records for domain_name in the parent zone (Cloudflare, brewly.online), then apply the rest"
   value       = aws_route53_zone.site.name_servers
 }
 
