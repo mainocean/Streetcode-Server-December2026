@@ -32,7 +32,8 @@
     dest: "{{ deploy_dir }}/docker-compose.server.yml"
     owner: "{{ deploy_user }}"
     group: "{{ deploy_user }}"
-    mode: "0644"
+    # Only the deploy user runs compose: nothing for other users
+    mode: "0640"
     content: |
       # Managed by Ansible. Replaces the local 127.0.0.1:5000 mapping.
       services:
