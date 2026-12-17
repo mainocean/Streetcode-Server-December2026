@@ -592,6 +592,15 @@ data "aws_iam_policy_document" "jenkins" {
     ]
     resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/elasticbeanstalk/${local.eb_env_name}/*"]
   }
+  # Behind the ALB every deploy updates the environment stack (the new
+  # version is a stack parameter), and CloudFormation fetches EB's own
+  # template from an AWS-owned bucket with the caller's rights. Without
+  # this, UpdateStack fails with "S3 error: Access Denied" (builds 14, 15).
+  statement {
+    sid       = "EbStackTemplates"
+    actions   = ["s3:GetObject"]
+    resources = ["arn:aws:s3:::elasticbeanstalk-env-resources-${var.region}/*"]
+  }
   # EB copies the bundle into its own regional bucket
   statement {
     sid = "EbStorageBucket"
