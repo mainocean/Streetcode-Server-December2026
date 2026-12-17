@@ -1,8 +1,8 @@
 # HC-35: Elastic Beanstalk staging, a root module of its own.
 #
-# Separate state (deploy/eb/terraform/terraform.tfstate, git-ignored) from
-# the live stand in deploy/terraform: a plan or destroy here can never touch
-# the edge VM, the API VM or the HC-26 schedule. The live resources this
+# Separate state (its own key in the state bucket) from the live stand in
+# deploy/terraform: a plan or destroy here can never touch the API VM or
+# the HC-26 schedule. The live resources this
 # module needs (VPC, the API VM, its security group) are read with data
 # sources, never managed.
 terraform {
@@ -15,9 +15,10 @@ terraform {
     }
   }
 
-  backend "local" {
-    path = "terraform.tfstate"
-  }
+  # State in S3, lock in DynamoDB (deploy/bootstrap/tfstate.yaml). The bucket
+  # name holds the account ID, so it comes from the git-ignored backend.hcl:
+  #   terraform init -backend-config=backend.hcl
+  backend "s3" {}
 }
 
 provider "aws" {

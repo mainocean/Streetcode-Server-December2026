@@ -25,7 +25,8 @@ repos:
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-yaml
-        args: [--allow-multiple-documents]
+        # --unsafe: syntax only, so CloudFormation tags (!Ref, !Sub) pass
+        args: [--allow-multiple-documents, --unsafe]
       - id: check-json
         # appsettings*.json and launchSettings.json may contain comments (JSONC)
         exclude: (appsettings.*|launchSettings)\.json$

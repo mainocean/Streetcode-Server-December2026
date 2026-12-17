@@ -18,3 +18,7 @@ eb/terraform/*.tfstate.*
 eb/terraform/*.plan
 eb/terraform/terraform.tfvars
 eb/terraform/crash.log
+
+# Remote state: the bucket name holds the account ID (backend.hcl.example)
+terraform/backend.hcl
+eb/terraform/backend.hcl
