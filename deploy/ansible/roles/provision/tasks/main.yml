@@ -50,7 +50,10 @@
     - name: Configure the Docker daemon
       ansible.builtin.copy:
         dest: /etc/docker/daemon.json
-        mode: "0644"
+        owner: root
+        group: root
+        # Read by dockerd (root) only
+        mode: "0640"
         content: "{{ provision_docker_daemon | to_nice_json }}\n"
       vars:
         provision_docker_daemon:
@@ -121,7 +124,10 @@
 - name: Ban repeated SSH failures
   ansible.builtin.copy:
     dest: /etc/fail2ban/jail.d/sshd.local
-    mode: "0644"
+    owner: root
+    group: root
+    # Read by fail2ban (root) only
+    mode: "0640"
     content: |
       [sshd]
       enabled = true
