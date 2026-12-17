@@ -745,9 +745,11 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:elasticbeanstalk:environment:process:default|MatcherHTTPCode"     = "200"
       "aws:elasticbeanstalk:environment:process:default|DeregistrationDelay" = "20"
 
-      # ---- deploys without downtime: one extra instance first, then one
-      # instance at a time leaves the target group, updates and comes back
-      "aws:elasticbeanstalk:command|DeploymentPolicy" = "RollingWithAdditionalBatch"
+      # ---- deploys without downtime: one instance at a time leaves the
+      # target group, updates and comes back while the others serve. Not
+      # RollingWithAdditionalBatch: its extra instance does not fit the
+      # account's 8 vCPU quota (build 17 failed with "vCPU limit of 8").
+      "aws:elasticbeanstalk:command|DeploymentPolicy" = "Rolling"
       "aws:elasticbeanstalk:command|BatchSizeType"    = "Fixed"
       "aws:elasticbeanstalk:command|BatchSize"        = "1"
 
