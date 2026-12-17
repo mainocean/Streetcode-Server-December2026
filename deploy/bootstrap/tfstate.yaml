@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Streetcode: remote state for Terraform (deploy/terraform, deploy/eb/terraform).
-  An S3 bucket for the state files and a DynamoDB table for the state lock.
+  An S3 bucket for the state files (with access logs in a second bucket)
+  and a DynamoDB table for the state lock.
   Created by CloudFormation because Terraform cannot create the bucket that
   holds its own state.
 
@@ -12,13 +13,80 @@ Parameters:
     Description: DynamoDB table that holds the Terraform state lock
 
 Resources:
-  StateBucket:
+  # Server access logs of the state bucket: who read or wrote the state.
+  # The state maps the whole infrastructure, so reads are worth recording.
+  LogBucket:
     Type: AWS::S3::Bucket
     Metadata:
       checkov:
         skip:
           - id: CKV_AWS_18
-            comment: Access logs need a second bucket; nobody reads them for a staging state bucket. CloudTrail records the API calls.
+            comment: This is the access log target itself; logging it into another bucket would never end.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub streetcode-tfstate-logs-${AWS::AccountId}-${AWS::Region}
+      VersioningConfiguration:
+        Status: Enabled
+      # S3 server access logging delivers to SSE-S3 buckets only
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-access-logs
+            Status: Enabled
+            ExpirationInDays: 365
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+      Tags:
+        - Key: Project
+          Value: streetcode
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # With ACLs off (BucketOwnerEnforced) the log delivery service writes by
+  # bucket policy, only from the state bucket of this account
+  LogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: S3ServerAccessLogs
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${LogBucket.Arn}/tfstate/*"
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:s3:::streetcode-tfstate-${AWS::AccountId}-${AWS::Region}
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt LogBucket.Arn
+              - !Sub "${LogBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  StateBucket:
+    Type: AWS::S3::Bucket
     # The state is the only record of what Terraform manages: never delete
     # it together with the stack
     DeletionPolicy: Retain
@@ -41,6 +109,9 @@ Resources:
       OwnershipControls:
         Rules:
           - ObjectOwnership: BucketOwnerEnforced
+      LoggingConfiguration:
+        DestinationBucketName: !Ref LogBucket
+        LogFilePrefix: tfstate/
       LifecycleConfiguration:
         Rules:
           # Old state versions are the undo history: keep 90 days of them
@@ -111,3 +182,6 @@ Outputs:
   LockTableName:
     Description: The lock table for backend.hcl
     Value: !Ref LockTable
+  LogBucketName:
+    Description: Server access logs of the state bucket
+    Value: !Ref LogBucket
