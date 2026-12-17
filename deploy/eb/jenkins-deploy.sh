@@ -84,8 +84,19 @@ done
 read -r version health < <(aws elasticbeanstalk describe-environments \
   --environment-names "$EB_ENV" \
   --query 'Environments[0].[VersionLabel,Health]' --output text)
-echo "EB $EB_ENV: version $version, health $health"
-if [[ "$version" != "$TAG" ]] || [[ "$health" = "Red" ]]; then
+# HC-38: judge the application by the load balancer's targets, not by the
+# environment colour. EB adds Auto Scaling history to the colour: build 18
+# deployed fine, both targets healthy, and still read Red because a launch
+# had hit the vCPU quota an hour before. The colour is printed for the log.
+lb=$(aws elasticbeanstalk describe-environment-resources --environment-name "$EB_ENV" \
+  --query 'EnvironmentResources.LoadBalancers[0].Name' --output text)
+tg=$(aws elbv2 describe-target-groups --load-balancer-arn "$lb" \
+  --query 'TargetGroups[0].TargetGroupArn' --output text)
+targets=$(aws elbv2 describe-target-health --target-group-arn "$tg" \
+  --query 'TargetHealthDescriptions[].TargetHealth.State' --output text)
+echo "EB $EB_ENV: version $version, health $health, targets: ${targets:-none}"
+unhealthy=$(tr -s '\t ' '\n' <<<"$targets" | grep -cv '^healthy$' || true)
+if [[ "$version" != "$TAG" ]] || [[ -z "$targets" ]] || (( unhealthy > 0 )); then
   aws elasticbeanstalk describe-events --environment-name "$EB_ENV" \
     --max-items 15 --query 'Events[].[EventDate,Severity,Message]' --output text >&2
   exit 1

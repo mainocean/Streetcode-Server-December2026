@@ -20,12 +20,6 @@ variable "admin_cidr" {
   }
 }
 
-variable "http_cidr" {
-  description = "Who may open the site on port 80. Defaults to admin only: Swagger is on in the dev stand."
-  type        = string
-  default     = null
-}
-
 variable "ssh_public_key_path" {
   description = "Public half of the key used for SSH"
   type        = string
@@ -50,8 +44,26 @@ variable "ami_name_tag" {
   default     = "ol9u8-x86_64-aws-b294"
 }
 
-variable "edge_instance_type" {
-  description = "Edge VM: host nginx only, 2 GB is plenty. The client is built on the API VM"
+variable "schedule_enabled" {
+  description = "HC-26: start and stop the staging VMs on schedule. false keeps the schedules but pauses them"
+  type        = bool
+  default     = true
+}
+
+variable "schedule_timezone" {
+  description = "Time zone of the schedule: Kyiv time, summer time included"
   type        = string
-  default     = "t3.small"
+  default     = "Europe/Kyiv"
+}
+
+variable "schedule_start_cron" {
+  description = "When the VMs start: every day at 09:00 (decided at meeting 07, 14.12.2026)"
+  type        = string
+  default     = "cron(0 9 * * ? *)"
+}
+
+variable "schedule_stop_cron" {
+  description = "When the VMs stop: every day at 02:00, no days off"
+  type        = string
+  default     = "cron(0 2 * * ? *)"
 }

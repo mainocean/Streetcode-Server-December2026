@@ -1,0 +1,9 @@
+# Copy to backend.hcl (git-ignored), set the bucket from the outputs of the
+# streetcode-tfstate stack (deploy/bootstrap/tfstate.yaml), then:
+#   terraform init -backend-config=backend.hcl
+bucket         = "streetcode-tfstate-<account id>-eu-north-1"
+key            = "deploy/terraform/terraform.tfstate"
+region         = "eu-north-1"
+profile        = "streetcode"
+dynamodb_table = "streetcode-tfstate-lock"
+encrypt        = true

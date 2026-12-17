@@ -592,6 +592,21 @@ data "aws_iam_policy_document" "jenkins" {
     ]
     resources = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/elasticbeanstalk/${local.eb_env_name}/*"]
   }
+  # Behind the ALB every deploy updates the environment stack (the new
+  # version is a stack parameter), and CloudFormation fetches the stack
+  # template and the version from EB buckets with the caller's rights, by
+  # object version. Without this, UpdateStack fails with "S3 error: Access
+  # Denied" (builds 14 to 16). Read-only part of the S3 statement in
+  # AWSElasticBeanstalkManagedUpdatesCustomerRolePolicy.
+  statement {
+    sid = "EbStackTemplates"
+    actions = [
+      "s3:GetObject",
+      "s3:GetObjectAcl",
+      "s3:GetObjectVersion",
+    ]
+    resources = ["arn:aws:s3:::elasticbeanstalk-*/*"]
+  }
   # EB copies the bundle into its own regional bucket
   statement {
     sid = "EbStorageBucket"
@@ -730,9 +745,11 @@ resource "aws_elastic_beanstalk_environment" "staging" {
       "aws:elasticbeanstalk:environment:process:default|MatcherHTTPCode"     = "200"
       "aws:elasticbeanstalk:environment:process:default|DeregistrationDelay" = "20"
 
-      # ---- deploys without downtime: one extra instance first, then one
-      # instance at a time leaves the target group, updates and comes back
-      "aws:elasticbeanstalk:command|DeploymentPolicy" = "RollingWithAdditionalBatch"
+      # ---- deploys without downtime: one instance at a time leaves the
+      # target group, updates and comes back while the others serve. Not
+      # RollingWithAdditionalBatch: its extra instance does not fit the
+      # account's 8 vCPU quota (build 17 failed with "vCPU limit of 8").
+      "aws:elasticbeanstalk:command|DeploymentPolicy" = "Rolling"
       "aws:elasticbeanstalk:command|BatchSizeType"    = "Fixed"
       "aws:elasticbeanstalk:command|BatchSize"        = "1"
 
